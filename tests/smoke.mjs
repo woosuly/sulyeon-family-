@@ -194,22 +194,38 @@ try {
         await page.waitForFunction(() => window.__nativeCalls.some(c => c[0] === 'N.listenStart'), null, { timeout: 5000 });
         await page.evaluate(() => { const s = window.__nativeCalls.filter(c => c[0] === 'N.listenStart').pop()[1].sid; window.__emit('ear', { type: 'end', sid: s }); });
     });
-    await test('메시지 받기: 카톡 → 정리 + 원문 기록', async () => {
+    await test('메시지 받기: 할 일 있는 것만 확인 대기 + 원문은 모두 기록', async () => {
         const r = await page.evaluate(async () => {
-            window.famCallAI = async () => ({ text: '[{"i":0,"skip":true}]' });
+            window.famCallAI = async () => ({ text: '[{"i":0,"skip":true},{"i":1,"skip":false,"type":"업무","summary":"장총: 내일 10시 회의","reply":"好的，明天见","reply_ko":"네, 내일 뵙겠습니다"},{"i":2,"skip":false,"type":"개인","summary":"형이 안부를 물음"}]' });
             window.__queue.push({ text: '오늘 저녁 7시에 같이 밥 먹자', ts: Date.now(), from: 'wife', kind: 'kakao', room: 'wife' });
             window.__queue.push({ text: '张总：明天上午10点开会', ts: Date.now(), from: '张总', kind: 'app', room: '工作群', app: '위챗', pkg: 'com.tencent.mm' });
+            window.__queue.push({ text: '잘 지내지?', ts: Date.now(), from: '정우량', kind: 'kakao', room: '정우량' });
             await ibDrain();
             const ks = Object.keys(window.__db);
-            return { inbox: ks.filter(k => k.startsWith('inbox/')).map(k => window.__db[k]), log: ks.filter(k => k.startsWith('msgLog/')).map(k => window.__db[k]) };
+            return { inbox: ks.filter(k => k.startsWith('inbox/')).map(k => window.__db[k]), log: ks.filter(k => k.startsWith('msgLog/')).length };
         });
-        eq(r.log.length, 2, '원문 기록 수');
-        ok(r.inbox.some(x => x.room === 'wife' && x.type === '메시지'), '카톡 메시지가 확인 대기에 없음');
-        ok(r.inbox.some(x => x.kind === 'app' && x.app === '위챗'), '위챗 메시지가 확인 대기에 없음');
+        eq(r.log, 3, '원문 기록 수');
+        ok(!r.inbox.some(x => x.room === 'wife'), '할 일 없는 카톡이 확인 대기에 올라감');
+        ok(!r.inbox.some(x => x.room === '정우량'), '답장·일정 없는 안부가 확인 대기에 올라감');
+        ok(r.inbox.some(x => x.kind === 'app' && x.reply), '답장할 위챗이 확인 대기에 없음');
+    });
+    await test('메시지 받기: AI가 실패하면 쏟지 않고 다음에 다시', async () => {
+        const r = await page.evaluate(async () => {
+            window.famCallAI = async () => { throw new Error('quota'); };
+            const n0 = Object.keys(window.__db).filter(k => k.startsWith('inbox/')).length;
+            window.__queue.push({ text: '내일 몇 시에 와?', ts: Date.now(), from: 'wife', kind: 'kakao', room: 'wife' });
+            await ibDrain();
+            const n1 = Object.keys(window.__db).filter(k => k.startsWith('inbox/')).length, buf = (JSON.parse(localStorage.getItem('ibBuf') || '[]')).length;
+            window.famCallAI = async () => ({ text: '[{"i":0,"skip":false,"type":"개인","summary":"wife: 몇 시에 오는지 물음","reply":"7시쯤 갈게"}]' });
+            await ibDrain();
+            const n2 = Object.keys(window.__db).filter(k => k.startsWith('inbox/')).length;
+            return { added1: n1 - n0, buf, added2: n2 - n1 };
+        });
+        eq([r.added1, r.buf, r.added2], [0, 1, 1]);
     });
     await test('메시지 받기: 정리 중에 또 부르면 끝날 때까지 기다림 + 보이스톡 알림은 버림', async () => {
         const r = await page.evaluate(async () => {
-            window.famCallAI = async () => { await new Promise(r => setTimeout(r, 400)); return { text: '[{"i":0,"skip":true}]' }; };
+            window.famCallAI = async () => { await new Promise(r => setTimeout(r, 400)); return { text: '[{"i":0,"skip":true},{"i":1,"skip":true}]' }; };
             window.__queue.push({ text: '보이스톡 통화 중', ts: Date.now(), from: '정우량', kind: 'kakao', room: 'wife' });
             window.__queue.push({ text: '오늘 늦어?', ts: Date.now() + 1, from: 'wife', kind: 'kakao', room: 'wife' });
             const before = Object.keys(window.__db).filter(k => k.startsWith('msgLog/')).length;

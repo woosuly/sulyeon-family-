@@ -63,7 +63,8 @@ public class KakaoAsk {
     static synchronized void incoming(Context c, String room, String from, String text) {
         if (text == null || text.trim().isEmpty()) return;
         boolean bt = btConnected(c);
-        if (!on(c) || (btOnly(c) && !bt)) { notifyInbox(c, room, from, text); return; }   // 묻지 않는 때: 설연 알림으로만
+        // 묻지 않는 때: 설연 알림은 띄우지 않음 (카톡·문자 알림과 이중이 되어서). 앱이 열려 있으면 바로 정리만
+        if (!on(c) || (btOnly(c) && !bt)) { if (MainActivity.foreground) SeolyeonNativePlugin.fireCardQueued(CardQueue.size(c)); return; }
         List<String[]> l = pend.get(room);
         if (l == null) { l = new ArrayList<>(); pend.put(room, l); }
         // 카톡이 같은 알림을 다시 올리는 경우 중복 제외

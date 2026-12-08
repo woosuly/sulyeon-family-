@@ -122,7 +122,7 @@ async function ibDrainRun(opt) {
             const key = c ? c.key : 's_' + ibHash(raw);
             if (seen.has(key) || keys.has(key)) continue; keys.add(key);
             if (c) { if (ibCards[c.card]) cards.push({ ...c, raw, ts: it.ts || Date.now() }); else seen.add(key); }   // 지정 안 된 카드는 무시
-            else smss.push({ key, raw, from: it.from || '', ts: it.ts || Date.now(), kind: it.kind === 'kakao' ? 'kakao' : it.kind === 'app' ? 'app' : 'sms', room: it.room || '', app: it.app || '', pkg: it.pkg || '' });
+            else smss.push({ key, raw, from: it.from || '', ts: it.ts || Date.now(), kind: it.kind === 'kakao' ? 'kakao' : it.kind === 'app' ? 'app' : 'sms', room: it.room || '', app: it.app || '', pkg: it.pkg || '', tries: it.tries || 0 });
         }
 
         // 3) 카드 → 가계부 확인 대기
@@ -145,16 +145,19 @@ async function ibDrainRun(opt) {
         const blk = ibBlockList();
         for (let i = smss.length - 1; i >= 0; i--) if ((smss[i].kind === 'sms' && ibBlocked(smss[i], blk)) || (smss[i].kind === 'kakao' && IB_NOISE.test(String(smss[i].raw || '').trim()))) { seen.add(smss[i].key); smss.splice(i, 1); }
         await ibLogSave(smss, me);
+        const retry = [];   // AI가 실패한 묶음은 다음 정리 때 다시 (3번까지) — 실패했다고 전부 확인 대기에 쏟지 않음
         for (let i = 0; i < smss.length; i += 15) {
             const part = smss.slice(i, i + 15);
             let out = null;
             try { out = await ibAskAI(part); } catch (e) { out = null; }
+            if (!out) { part.forEach(s => { if (s.tries < 3) retry.push({ text: s.raw, ts: s.ts, from: s.from, kind: s.kind, room: s.room, app: s.app, pkg: s.pkg, tries: s.tries + 1 }); else seen.add(s.key); }); continue; }
             for (let k = 0; k < part.length; k++) {
-                const s = part[k], a = out ? (out.find(o => +o.i === k) || { skip: true }) : { type: '문자', summary: s.raw.slice(0, 80) };
+                const s = part[k], a = out.find(o => +o.i === k) || { skip: true };
                 if (a.parcel && a.parcel.invoice && typeof parcelAdd === 'function') await parcelAdd({ ...a.parcel, item: a.parcel.item || '' }).catch(() => {});
                 if (a.bill && +a.bill.amount > 0 && typeof billSave === 'function') await billSave(a.bill, '문자').catch(() => {});
-                // 할 일이 없는 대화라도 받는 카톡방·연락처 사람의 메시지는 '메시지'로 남김 (설연 알림을 누르고 들어왔을 때 빈 화면이 되지 않게)
-                if (a.skip && (((s.kind === 'kakao' || s.kind === 'app') && s.room) || (s.kind === 'sms' && s.name)) && out) { a.skip = false; a.type = '메시지'; a.summary = `${s.kind !== 'sms' && s.room !== s.from ? s.room + ' · ' : ''}${s.name || s.from || ''}: ${s.raw.replace(/\s+/g, ' ').slice(0, 90)}`; }
+                // 확인 대기에는 할 일이 있는 것만: 답장 필요·일정·기한·장보기·경조사·스미싱 주의 (택배·고지서는 위에서 바로 등록, 나머지 원문은 메시지 기록에만)
+                const todo = a.reply || (a.schedule && a.schedule.date) || (a.due && a.due.date) || (Array.isArray(a.shop) && a.shop.length) || (a.gj && a.gj.person) || a.type === '주의';
+                if (!todo) a.skip = true;
                 if (!a.skip) await db.collection('inbox').doc(s.key).set({
                     id: s.key, kind: s.kind, owner: me, status: 'pending', at: Date.now(), ts: s.ts, from: s.from, name: s.name || '', number: s.number || '', room: s.room || '', raw: s.raw, app: s.app || '', pkg: s.pkg || '', replyKo: a.reply_ko || '',
                     type: a.type || '문자', summary: a.summary || '', schedule: a.schedule && a.schedule.date ? a.schedule : null, reply: a.reply || '',
@@ -166,7 +169,7 @@ async function ibDrainRun(opt) {
             }
         }
         ibLS('ibSeen', [...seen].slice(-3000));
-        ibLS('ibBuf', []);
+        ibLS('ibBuf', retry);
     } catch (e) {
         console.warn('ibDrain', e);
     } finally { ibBusy = false; }
@@ -177,6 +180,8 @@ async function ibAskAI(list) {
     const sys = `너는 정우설의 문자·카톡 비서다. 오늘은 ${today}. 받은 문자·카톡 목록을 보고 JSON 배열만 출력한다 (설명·코드블록 없이).
 각 문자마다 {"i":번호,"skip":true|false,"type":"주의|택배|예약|병원|고지서|일정|개인|업무|기타","summary":"한 줄 요약(누가·무엇·언제)","schedule":{"date":"YYYY-MM-DD","time":"HH:MM 또는 빈칸","title":"일정 제목","place":"장소 또는 빈칸"} 또는 null,"reply":"답장 초안 또는 빈칸","reply_ko":"중국어 답장의 한국어 뜻 또는 빈칸","shop":["장볼 물건"] 또는 [],"parcel":{"company":"택배사","invoice":"운송장 번호(숫자만)","item":"물건 이름 또는 빈칸"} 또는 null,"gj":{"person":"당사자 이름","event":"결혼|장례|돌·백일|생일·회갑·칠순|병문안|개업·이사|기타"} 또는 null,"due":{"date":"YYYY-MM-DD","time":"HH:MM 또는 빈칸","kind":"기프티콘|납부|무료취소|잔금|반납|만료|기타","what":"짧은 이름"} 또는 null,"bill":{"kind":"관리비|전기|가스|수도|통신|기타","ym":"YYYY-MM","amount":숫자} 또는 null}
 규칙:
+- 정우설이 할 일이 있는 것만 남긴다: 답장해야 할 것(reply), 날짜가 있는 일정(schedule), 기한(due), 장보기(shop), 경조사(gj), 스미싱 주의. 택배(parcel)·고지서(bill)는 채우되 skip:true여도 된다.
+  안부·감정 표현·뉴스·정보 공유·잡담·통화 알림처럼 할 일이 없으면 아는 사람이 보낸 것이라도 skip:true.
 - 스미싱·피싱 의심(모르는 번호가 링크만 보냄, 국제발신의 계정·연락처 등록/결제/택배 주소 확인 요구, 가족·지인 사칭, 단축 URL 클릭 유도 등)은 type:"주의", summary는 "스미싱 의심 — 링크 누르지 말 것"처럼 쓰고 reply는 반드시 빈칸.
 - 광고·홍보·단순 결제/배송완료 안내·스팸처럼 할 일이 없는 문자는 skip:true.
 - 날짜·시간이 정해진 방문·예약·진료·약속·납부기한이 있으면 schedule을 채운다. 연도가 없으면 오늘 이후 가장 가까운 날짜.
@@ -319,6 +324,18 @@ async function ibShopOk(id) {
         await db.collection('inbox').doc(id).update(s.reply || s.schedule || s.due ? { shop: [] } : { status: 'done', doneAt: Date.now() });
         famToast('장보기에 ' + s.shop.length + '개 추가했습니다');
     } catch (e) { famToast('추가 실패: ' + e.message); }
+}
+// 한 번만: 예전 방식으로 쌓인 '할 일 없는 메시지'(답장·일정·기한·장보기 없음)를 확인 대기에서 내림 (원문은 메시지 기록에 남아 있음)
+async function ibCleanOld() {
+    try {
+        if (localStorage.getItem('ibClean1')) return;
+        const me = famUser(); if (!me) return;
+        const q = await db.collection('inbox').where('owner', '==', me).where('status', '==', 'pending').get();
+        const b = db.batch(); let n = 0;
+        q.forEach(d => { const x = d.data(); if (x.kind !== 'card' && !x.reply && !(x.schedule && x.schedule.date) && !(x.due && x.due.date) && !(x.shop && x.shop.length) && !x.gj && x.type !== '주의') { b.update(d.ref, { status: 'skip', doneAt: Date.now() }); n++; } });
+        if (n) await b.commit();
+        localStorage.setItem('ibClean1', '1');
+    } catch (e) {}
 }
 async function ibSkip(id) { await db.collection('inbox').doc(id).update({ status: 'skip', doneAt: Date.now() }); }
 async function ibCardSave(c, cat) {
@@ -464,7 +481,7 @@ async function ibCheckNow(btn) {
 
 // ── 시작: 로그인 후 목록 구독, 앱으로 돌아올 때마다 문자 가져오기 ──
 (function ibBoot() {
-    const start = () => { ibListen(); ibDrain(); };
+    const start = () => { ibListen(); ibDrain(); ibCleanOld(); };
     const wait = () => { if (window.firebase && firebase.auth) firebase.auth().onAuthStateChanged(u => { if (u) setTimeout(start, 1500); }); else setTimeout(wait, 1000); };
     window.addEventListener('load', () => setTimeout(wait, 500));
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { ibDrain(); ibStateRefresh(); } });
