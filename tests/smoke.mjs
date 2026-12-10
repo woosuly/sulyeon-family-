@@ -223,6 +223,23 @@ try {
         });
         eq([r.added1, r.buf, r.added2], [0, 1, 1]);
     });
+    await test('확인 대기: 버튼 누르면 바로 내려가고, 같은 내용이면 다시 그리지 않음(고친 답장 유지)', async () => {
+        const r = await page.evaluate(async () => {
+            ibListen(); ibOpen(); await new Promise(r => setTimeout(r, 50));
+            const it = ibVis().find(x => x.reply); if (!it) return { none: true };
+            const ta = document.getElementById('ibr-' + it.id); ta.value = '고친 답장';
+            const node = document.querySelector(`[data-ib="${it.id}"]`);
+            ibRender();                                            // 스냅샷 등으로 다시 그려도
+            const same = document.querySelector(`[data-ib="${it.id}"]`) === node, kept = document.getElementById('ibr-' + it.id).value;
+            const btn = [...node.querySelectorAll('button')].find(b => b.textContent === '확인 완료'); btn.click();
+            const goneNow = !document.querySelector(`[data-ib="${it.id}"]`);   // 저장 기다리지 않고 바로
+            await new Promise(r => setTimeout(r, 50));
+            const st = window.__db['inbox/' + it.id].status; ibClose();
+            return { same, kept, goneNow, st };
+        });
+        ok(!r.none, '답장 항목 없음');
+        eq([r.same, r.kept, r.goneNow, r.st], [true, '고친 답장', true, 'skip']);
+    });
     await test('메시지 받기: 정리 중에 또 부르면 끝날 때까지 기다림 + 보이스톡 알림은 버림', async () => {
         const r = await page.evaluate(async () => {
             window.famCallAI = async () => { await new Promise(r => setTimeout(r, 400)); return { text: '[{"i":0,"skip":true},{"i":1,"skip":true}]' }; };

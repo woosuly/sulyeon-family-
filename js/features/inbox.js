@@ -214,16 +214,21 @@ function ibListen() {
     if (ibUnsub || !me || typeof db === 'undefined') return;
     ibUnsub = db.collection('inbox').where('owner', '==', me).where('status', '==', 'pending').onSnapshot(s => {
         ibItems = s.docs.map(d => d.data()).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+        const ids = new Set(ibItems.map(x => x.id)); ibHide.forEach(id => { if (!ids.has(id)) ibHide.delete(id); });
         ibRenderBar();
         if (document.getElementById('ib-modal')) ibRender();
     }, () => {});
 }
+// 누르는 즉시 목록에서 내리는 항목 (저장이 늦어도 화면은 바로 반응, 실패하면 되돌림)
+let ibHide = new Set(), ibLastHtml = '';
+const ibVis = () => ibItems.filter(x => !ibHide.has(x.id));
 function ibRenderBar() {
     const el = document.getElementById('ib-bar'); if (!el) return;
-    if (!ibItems.length) { el.innerHTML = ''; return; }
-    const nc = ibItems.filter(x => x.kind === 'card').length, ns = ibItems.filter(x => x.kind !== 'card' && x.schedule).length, nr = ibItems.filter(x => x.reply).length, nd = ibItems.filter(x => x.due).length;
+    const items = ibVis();
+    if (!items.length) { el.innerHTML = ''; return; }
+    const nc = items.filter(x => x.kind === 'card').length, ns = items.filter(x => x.kind !== 'card' && x.schedule).length, nr = items.filter(x => x.reply).length, nd = items.filter(x => x.due).length;
     const parts = [nc && `가계부 ${nc}`, ns && `일정 ${ns}`, nd && `기한 ${nd}`, nr && `답장 ${nr}`].filter(Boolean);
-    el.innerHTML = `<button class="ib-bar" onclick="ibOpen()">${fi('list')}<span>확인 대기 <b>${ibItems.length}</b>건${parts.length ? ' · ' + parts.join(' · ') : ''}</span>${fi('expand')}</button>`;
+    el.innerHTML = `<button class="ib-bar" onclick="ibOpen()">${fi('list')}<span>확인 대기 <b>${items.length}</b>건${parts.length ? ' · ' + parts.join(' · ') : ''}</span>${fi('expand')}</button>`;
 }
 function ibOpen() {
     if (!document.getElementById('ib-modal')) {
@@ -233,6 +238,7 @@ function ibOpen() {
         m.innerHTML = '<div class="ib-sheet"><div class="ib-head"><b>확인 대기</b><button class="fam-x" onclick="ibClose()">✕</button></div><div id="ib-body"></div></div>';
         document.body.appendChild(m);
         history.pushState({ ib: 1 }, '', '');
+        ibLastHtml = '';
     }
     ibRender();
     ibTargetsLoad().then(() => { if (ibTargets.size) ibRender(); });
@@ -242,13 +248,14 @@ const ibWon = n => (n < 0 ? '-' : '') + Math.abs(n).toLocaleString('ko-KR') + '�
 const ibMD = d => { const p = String(d || '').split('-'); return p.length === 3 ? `${+p[1]}/${+p[2]}` : d; };
 function ibRender() {
     const b = document.getElementById('ib-body'); if (!b) return;
-    if (!ibItems.length) { b.innerHTML = ibBusy ? '<div class="ib-empty"><span class="fam-spin"></span> 새 메시지를 정리하는 중…</div>' : '<div class="ib-empty">확인할 항목이 없습니다.</div>'; return; }
-    const cards = ibItems.filter(x => x.kind === 'card'), smss = ibItems.filter(x => x.kind !== 'card');
+    const items = ibVis();
+    if (!items.length) { ibPaint(b, ibBusy ? '<div class="ib-empty"><span class="fam-spin"></span> 새 메시지를 정리하는 중…</div>' : '<div class="ib-empty">확인할 항목이 없습니다.</div>'); return; }
+    const cards = items.filter(x => x.kind === 'card'), smss = items.filter(x => x.kind !== 'card');
     const cats = c => EXP_CATS.map(x => `<option ${x === c ? 'selected' : ''}>${x}</option>`).join('');
     let h = '';
     if (cards.length) {
         h += `<div class="ib-sec"><span>가계부 반영 ${cards.length}건</span><button class="fam-btn pri" onclick="ibCardAll()">모두 반영</button></div>`;
-        h += cards.map(c => `<div class="ib-item">
+        h += cards.map(c => `<div class="ib-item" data-ib="${c.id}">
             <div class="ib-row"><span class="ib-date">${ibMD(c.date)}</span><span class="ib-name">${famEsc(c.merchant)}${c.cancel ? ' <em class="ib-tag">취소</em>' : ''}${c.warn ? ` <em class="ib-tag warn">⚠ ${famEsc(c.warn)}</em>` : ''}</span><b class="ib-amt ${c.cancel ? 'minus' : ''}">${ibWon(c.amt)}</b></div>
             <div class="ib-row"><select id="ibc-${c.id}" class="fam-sel ib-cat">${cats(c.category)}</select><span class="ib-sub">${famEsc(c.member)}</span>
             <button class="fam-btn" onclick="ibSkip('${c.id}')">제외</button><button class="fam-btn pri" onclick="ibCardOk('${c.id}')">반영</button></div></div>`).join('');
@@ -257,20 +264,40 @@ function ibRender() {
         h += `<div class="ib-sec"><span>문자·카톡 ${smss.length}건</span></div>`;
         h += smss.map(s => {
             const sc = s.schedule;
-            return `<div class="ib-item">
+            return `<div class="ib-item" data-ib="${s.id}">
             <div class="ib-row"><em class="ib-tag${s.type === '주의' ? ' warn' : ''}">${famEsc(s.type || '문자')}</em><span class="ib-name">${famEsc(s.summary || s.raw.slice(0, 60))}</span></div>
             <div class="ib-sub">${s.kind === 'kakao' || s.kind === 'app' ? famEsc((s.kind === 'kakao' ? '카톡' : s.app || '메신저') + ' · ') + famEsc(s.room && s.room !== s.from ? s.room + ' · ' : '') : ''}${famEsc(s.name || s.from || '')} · ${new Date(s.ts).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
-            <details class="ib-raw"><summary>원문</summary>${famEsc(s.raw)}</details>
-            ${sc ? `<div class="ib-sch">${fi('calendar')}<span>${ibMD(sc.date)}${sc.time ? ' ' + famEsc(sc.time) : ''} ${famEsc(sc.title || '')}${sc.place ? ' · ' + famEsc(sc.place) : ''}</span><button class="fam-btn pri" onclick="ibSchOk('${s.id}')">일정 등록</button></div>` : ''}
+            <details class="ib-raw" data-raw="${s.id}"><summary>원문</summary>${famEsc(s.raw)}</details>
+            ${sc ? `<div class="ib-sch">${fi('calendar')}<span>${ibMD(sc.date)}${sc.time ? ' ' + famEsc(sc.time) : ''} ${famEsc(sc.title || '')}${sc.place ? ' · ' + famEsc(sc.place) : ''}</span><button class="fam-btn pri" onclick="ibSchOk('${s.id}',this)">일정 등록</button></div>` : ''}
             ${s.reply ? `<textarea id="ibr-${s.id}" class="fam-in ib-reply" rows="2">${famEsc(s.reply)}</textarea>${s.replyKo ? `<div class="ib-sub">뜻: ${famEsc(s.replyKo)}</div>` : ''}` : ''}
             ${s.gj ? (() => { const h = typeof fmGjFor === 'function' ? fmGjFor(s.gj.person + ' ' + (s.summary || '')) : []; return `<div class="ib-sch">${fi('book')}<span>${famEsc(s.gj.person)} ${famEsc(s.gj.event)}${h.length ? '<br><small class="ib-sub">지난 기록: ' + h.map(g => `${String(g.date).slice(0, 7)} ${g.event} ${g.dir} ${(+g.amt).toLocaleString('ko-KR')}원`).map(famEsc).join(' · ') + '</small>' : '<br><small class="ib-sub">주고받은 기록 없음</small>'}</span><button class="fam-btn pri" onclick="fmGjForm(null,{person:${JSON.stringify(s.gj.person).replace(/"/g, '&quot;')},event:${JSON.stringify(s.gj.event).replace(/"/g, '&quot;')}})">장부 기록</button></div>`; })() : ''}
-            ${s.due ? `<div class="ib-sch">${fi('clock')}<span>${ibMD(s.due.date)}${s.due.time ? ' ' + famEsc(s.due.time) : ''} ${famEsc(s.due.kind)}${s.due.what ? ' · ' + famEsc(s.due.what) : ''}<br><small class="ib-sub">${famEsc(ibDueWhen(s.due).label)}</small></span><button class="fam-btn pri" onclick="ibDueOk('${s.id}')">알림 받기</button></div>` : ''}
-            ${s.shop && s.shop.length ? `<div class="ib-sch">${fi('cart')}<span>장보기: ${s.shop.map(famEsc).join(', ')}</span><button class="fam-btn pri" onclick="ibShopOk('${s.id}')">장보기 추가</button></div>` : ''}
+            ${s.due ? `<div class="ib-sch">${fi('clock')}<span>${ibMD(s.due.date)}${s.due.time ? ' ' + famEsc(s.due.time) : ''} ${famEsc(s.due.kind)}${s.due.what ? ' · ' + famEsc(s.due.what) : ''}<br><small class="ib-sub">${famEsc(ibDueWhen(s.due).label)}</small></span><button class="fam-btn pri" onclick="ibDueOk('${s.id}',this)">알림 받기</button></div>` : ''}
+            ${s.shop && s.shop.length ? `<div class="ib-sch">${fi('cart')}<span>장보기: ${s.shop.map(famEsc).join(', ')}</span><button class="fam-btn pri" onclick="ibShopOk('${s.id}',this)">장보기 추가</button></div>` : ''}
             <div class="ib-row ib-acts ib-wrap">${s.reply ? ibSendBtns(s) : ''}${s.number && !s.reply ? `<button class="fam-btn" onclick="ibN().dial({number:'${s.number}'})">전화</button>` : ''}<button class="fam-btn" onclick="ibSkip('${s.id}')">확인 완료</button></div></div>`;
         }).join('');
     }
-    b.innerHTML = h;
+    ibPaint(b, h);
 }
+// 내용이 같으면 다시 그리지 않음(누르는 도중 버튼이 바뀌어 터치가 씹히던 문제). 다시 그릴 땐 고른 분류·고친 답장·펼친 원문·스크롤 유지
+function ibPaint(b, h) {
+    if (h === ibLastHtml && b.firstChild) return;
+    const keep = {}, open = new Set(), sh = b.closest('.ib-sheet'), top = sh ? sh.scrollTop : 0;
+    b.querySelectorAll('select[id^="ibc-"],textarea[id^="ibr-"]').forEach(e => { keep[e.id] = e.value; });
+    b.querySelectorAll('details[data-raw]').forEach(e => { if (e.open) open.add(e.dataset.raw); });
+    b.innerHTML = h; ibLastHtml = h;
+    Object.keys(keep).forEach(k => { const e = document.getElementById(k); if (e) e.value = keep[k]; });
+    b.querySelectorAll('details[data-raw]').forEach(e => { if (open.has(e.dataset.raw)) e.open = true; });
+    if (sh) sh.scrollTop = top;
+}
+// 버튼 즉시 반응: 항목을 바로 내리고 저장, 실패하면 되살림
+async function ibAct(ids, fn, fail) {
+    ids = [].concat(ids).filter(id => !ibHide.has(id)); if (!ids.length) return;
+    ids.forEach(id => ibHide.add(id)); ibRender(); ibRenderBar();
+    try { await fn(); }
+    catch (e) { ids.forEach(id => ibHide.delete(id)); ibRender(); ibRenderBar(); famToast((fail || '처리 실패') + ': ' + e.message); }
+}
+// 일부만 처리하는 버튼(일정·알림·장보기): 누른 버튼만 잠금
+function ibBtnBusy(btn, on, txt) { if (!btn || !btn.tagName) return; if (on) { btn.dataset.t = btn.textContent; btn.disabled = true; btn.textContent = txt || '처리 중…'; } else { btn.disabled = false; btn.textContent = btn.dataset.t || btn.textContent; } }
 const ibGet = id => ibItems.find(x => x.id === id);
 // 답장 보내기: 문자는 받은 번호로 문자 앱, 카톡은 카톡 친구 선택 화면으로 (전송은 직접)
 const ibReplyText = id => (document.getElementById('ibr-' + id) || {}).value || '';
@@ -306,24 +333,26 @@ function ibDueWhen(d) {
     if (at.getTime() < Date.now() + 6e4) { const t = new Date(Date.now() + 10 * 6e4); return { at: Math.min(base.getTime() - 3600e3, t.getTime()) > Date.now() ? Math.min(base.getTime() - 3600e3, t.getTime()) : t.getTime(), label: '기한이 가까워 곧 알림' }; }
     return { at: at.getTime(), label };
 }
-async function ibDueOk(id) {
-    const s = ibGet(id); if (!s || !s.due) return;
+async function ibDueOk(id, btn) {
+    const s = ibGet(id); if (!s || !s.due || (btn && btn.disabled)) return;
+    ibBtnBusy(btn, true);
     const w = ibDueWhen(s.due), title = `${s.due.what || s.summary || '기한'} ${s.due.kind} ${ibMD(s.due.date)}${s.due.time ? ' ' + s.due.time : ''}`;
     try {
         await agRemindAdd({ at: w.at, title, text: s.summary || '', kind: 'due' });
         const rest = s.reply || s.schedule || (s.shop && s.shop.length);
         await db.collection('inbox').doc(id).update(rest ? { due: null } : { status: 'done', doneAt: Date.now(), due: null });
         famToast('알림을 걸었습니다 · ' + w.label);
-    } catch (e) { famToast('알림 실패: ' + e.message); }
+    } catch (e) { ibBtnBusy(btn, false); famToast('알림 실패: ' + e.message); }
 }
-async function ibShopOk(id) {
-    const s = ibGet(id); if (!s || !s.shop || !s.shop.length) return;
+async function ibShopOk(id, btn) {
+    const s = ibGet(id); if (!s || !s.shop || !s.shop.length || (btn && btn.disabled)) return;
+    ibBtnBusy(btn, true);
     try {
         const b = db.batch(); s.shop.forEach((t, i) => { const sid = 'shop_' + Date.now() + '_' + i; b.set(db.collection('shoppingList').doc(sid), { id: sid, text: t, done: false, by: famUser(), createdAt: Date.now() + i, src: s.kind }); });
         await b.commit();
         await db.collection('inbox').doc(id).update(s.reply || s.schedule || s.due ? { shop: [] } : { status: 'done', doneAt: Date.now() });
         famToast('장보기에 ' + s.shop.length + '개 추가했습니다');
-    } catch (e) { famToast('추가 실패: ' + e.message); }
+    } catch (e) { ibBtnBusy(btn, false); famToast('추가 실패: ' + e.message); }
 }
 // 한 번만: 예전 방식으로 쌓인 '할 일 없는 메시지'(답장·일정·기한·장보기 없음)를 확인 대기에서 내림 (원문은 메시지 기록에 남아 있음)
 async function ibCleanOld() {
@@ -337,7 +366,7 @@ async function ibCleanOld() {
         localStorage.setItem('ibClean1', '1');
     } catch (e) {}
 }
-async function ibSkip(id) { await db.collection('inbox').doc(id).update({ status: 'skip', doneAt: Date.now() }); }
+async function ibSkip(id) { await ibAct(id, () => db.collection('inbox').doc(id).update({ status: 'skip', doneAt: Date.now() })); }
 async function ibCardSave(c, cat) {
     const aid = 'as_' + c.id;
     await db.collection('assets').doc(aid).set({ id: aid, member: c.member || '정우설', date: c.date, type: '지출', category: cat || c.category, pay: '카드', amt: c.amt, memo: c.merchant + (c.cancel ? ' (취소)' : ''), src: 'card' });
@@ -345,22 +374,27 @@ async function ibCardSave(c, cat) {
 }
 async function ibCardOk(id) {
     const c = ibGet(id); if (!c) return;
-    const sel = document.getElementById('ibc-' + id);
-    try { await ibCardSave(c, sel && sel.value); famToast(`${c.merchant} ${ibWon(c.amt)} 가계부에 반영`); } catch (e) { famToast('반영 실패: ' + e.message); }
+    const sel = document.getElementById('ibc-' + id), cat = sel && sel.value;
+    await ibAct(id, async () => { await ibCardSave(c, cat); famToast(`${c.merchant} ${ibWon(c.amt)} 가계부에 반영`); }, '반영 실패');
 }
 async function ibCardAll() {
-    const cs = ibItems.filter(x => x.kind === 'card'); let n = 0;
-    for (const c of cs) { const sel = document.getElementById('ibc-' + c.id); try { await ibCardSave(c, sel && sel.value); n++; } catch (e) {} }
-    famToast(n + '건을 가계부에 반영했습니다');
+    const cs = ibVis().filter(x => x.kind === 'card'); if (!cs.length) return;
+    const cats = {}; cs.forEach(c => { const sel = document.getElementById('ibc-' + c.id); cats[c.id] = sel && sel.value; });
+    cs.forEach(c => ibHide.add(c.id)); ibRender(); ibRenderBar();
+    let n = 0;
+    for (const c of cs) { try { await ibCardSave(c, cats[c.id]); n++; } catch (e) { ibHide.delete(c.id); } }
+    ibRender(); ibRenderBar();
+    famToast(n + '건을 가계부에 반영했습니다' + (n < cs.length ? ` · ${cs.length - n}건 실패` : ''));
 }
-async function ibSchOk(id) {
-    const s = ibGet(id); if (!s || !s.schedule) return;
+async function ibSchOk(id, btn) {
+    const s = ibGet(id); if (!s || !s.schedule || (btn && btn.disabled)) return;
+    ibBtnBusy(btn, true, '등록 중…');
     const sc = s.schedule, sid = 'sch_' + Date.now(), time = /^\d{1,2}:\d{2}$/.test(sc.time || '') ? sc.time : '';
     try {
         await db.collection('schedules').doc(sid).set({ id: sid, date: sc.date, priority: '일반', member: s.owner, category: '개인', timeType: time ? 'timed' : 'allday', startTime: time, endTime: '', place: sc.place || '', memo: sc.title || s.summary, repeat: null, src: 'sms' });
         await db.collection('inbox').doc(id).update(s.reply || s.due || (s.shop && s.shop.length) ? { schedule: null, schDone: sid } : { status: 'done', doneAt: Date.now(), schDone: sid });
         famToast(`${ibMD(sc.date)} 일정에 등록했습니다`);
-    } catch (e) { famToast('등록 실패: ' + e.message); }
+    } catch (e) { ibBtnBusy(btn, false); famToast('등록 실패: ' + e.message); }
 }
 
 // ── 설정 화면 ─────────────────────────────────────────────
