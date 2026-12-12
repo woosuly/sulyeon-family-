@@ -258,7 +258,8 @@ function ibRender() {
         h += cards.map(c => `<div class="ib-item" data-ib="${c.id}">
             <div class="ib-row"><span class="ib-date">${ibMD(c.date)}</span><span class="ib-name">${famEsc(c.merchant)}${c.cancel ? ' <em class="ib-tag">취소</em>' : ''}${c.warn ? ` <em class="ib-tag warn">⚠ ${famEsc(c.warn)}</em>` : ''}</span><b class="ib-amt ${c.cancel ? 'minus' : ''}">${ibWon(c.amt)}</b></div>
             <div class="ib-row"><select id="ibc-${c.id}" class="fam-sel ib-cat">${cats(c.category)}</select><span class="ib-sub">${famEsc(c.member)}</span>
-            <button class="fam-btn" onclick="ibSkip('${c.id}')">제외</button><button class="fam-btn pri" onclick="ibCardOk('${c.id}')">반영</button></div></div>`).join('');
+            <button class="fam-btn" onclick="ibSkip('${c.id}')">제외</button><button class="fam-btn pri" onclick="ibCardOk('${c.id}')">반영</button></div>
+            <input id="ibm-${c.id}" class="fam-in ib-memo" placeholder="기록 (선택) · 예: 부모님 선물, 회사 비용 청구" maxlength="60"></div>`).join('');
     }
     if (smss.length) {
         h += `<div class="ib-sec"><span>문자·카톡 ${smss.length}건</span></div>`;
@@ -282,7 +283,7 @@ function ibRender() {
 function ibPaint(b, h) {
     if (h === ibLastHtml && b.firstChild) return;
     const keep = {}, open = new Set(), sh = b.closest('.ib-sheet'), top = sh ? sh.scrollTop : 0;
-    b.querySelectorAll('select[id^="ibc-"],textarea[id^="ibr-"]').forEach(e => { keep[e.id] = e.value; });
+    b.querySelectorAll('select[id^="ibc-"],textarea[id^="ibr-"],input[id^="ibm-"]').forEach(e => { keep[e.id] = e.value; });
     b.querySelectorAll('details[data-raw]').forEach(e => { if (e.open) open.add(e.dataset.raw); });
     b.innerHTML = h; ibLastHtml = h;
     Object.keys(keep).forEach(k => { const e = document.getElementById(k); if (e) e.value = keep[k]; });
@@ -367,22 +368,23 @@ async function ibCleanOld() {
     } catch (e) {}
 }
 async function ibSkip(id) { await ibAct(id, () => db.collection('inbox').doc(id).update({ status: 'skip', doneAt: Date.now() })); }
-async function ibCardSave(c, cat) {
+const ibMemo = id => ((document.getElementById('ibm-' + id) || {}).value || '').trim();
+async function ibCardSave(c, cat, note) {
     const aid = 'as_' + c.id;
-    await db.collection('assets').doc(aid).set({ id: aid, member: c.member || '정우설', date: c.date, type: '지출', category: cat || c.category, pay: '카드', amt: c.amt, memo: c.merchant + (c.cancel ? ' (취소)' : ''), src: 'card' });
+    await db.collection('assets').doc(aid).set({ id: aid, member: c.member || '정우설', date: c.date, type: '지출', category: cat || c.category, pay: '카드', amt: c.amt, memo: c.merchant + (c.cancel ? ' (취소)' : '') + (note ? ' · ' + note : ''), src: 'card' });
     await db.collection('inbox').doc(c.id).update({ status: 'done', doneAt: Date.now(), assetId: aid });
 }
 async function ibCardOk(id) {
     const c = ibGet(id); if (!c) return;
-    const sel = document.getElementById('ibc-' + id), cat = sel && sel.value;
-    await ibAct(id, async () => { await ibCardSave(c, cat); famToast(`${c.merchant} ${ibWon(c.amt)} 가계부에 반영`); }, '반영 실패');
+    const sel = document.getElementById('ibc-' + id), cat = sel && sel.value, note = ibMemo(id);
+    await ibAct(id, async () => { await ibCardSave(c, cat, note); famToast(`${c.merchant} ${ibWon(c.amt)} 가계부에 반영`); }, '반영 실패');
 }
 async function ibCardAll() {
     const cs = ibVis().filter(x => x.kind === 'card'); if (!cs.length) return;
-    const cats = {}; cs.forEach(c => { const sel = document.getElementById('ibc-' + c.id); cats[c.id] = sel && sel.value; });
+    const cats = {}, notes = {}; cs.forEach(c => { const sel = document.getElementById('ibc-' + c.id); cats[c.id] = sel && sel.value; notes[c.id] = ibMemo(c.id); });
     cs.forEach(c => ibHide.add(c.id)); ibRender(); ibRenderBar();
     let n = 0;
-    for (const c of cs) { try { await ibCardSave(c, cats[c.id]); n++; } catch (e) { ibHide.delete(c.id); } }
+    for (const c of cs) { try { await ibCardSave(c, cats[c.id], notes[c.id]); n++; } catch (e) { ibHide.delete(c.id); } }
     ibRender(); ibRenderBar();
     famToast(n + '건을 가계부에 반영했습니다' + (n < cs.length ? ` · ${cs.length - n}건 실패` : ''));
 }

@@ -240,6 +240,17 @@ try {
         ok(!r.none, '답장 항목 없음');
         eq([r.same, r.kept, r.goneNow, r.st], [true, '고친 답장', true, 'skip']);
     });
+    await test('카드 반영: 기록란에 쓴 내용이 가계부 메모에 붙음', async () => {
+        const r = await page.evaluate(async () => {
+            const id = 'card_t1'; await db.collection('inbox').doc(id).set({ id, owner: famUser(), status: 'pending', kind: 'card', date: '2026-12-12', merchant: '올리브영', amt: 32000, category: EXP_CATS[0], member: '정우설', ts: Date.now() });
+            ibListen(); ibOpen(); await new Promise(r => setTimeout(r, 60));
+            const m = document.getElementById('ibm-' + id); if (!m) return { none: true };
+            m.value = '어머니 선물'; await ibCardOk(id); ibClose();
+            return { memo: (window.__db['assets/as_' + id] || {}).memo };
+        });
+        ok(!r.none, '기록란 없음');
+        eq(r.memo, '올리브영 · 어머니 선물');
+    });
     await test('메시지 받기: 정리 중에 또 부르면 끝날 때까지 기다림 + 보이스톡 알림은 버림', async () => {
         const r = await page.evaluate(async () => {
             window.famCallAI = async () => { await new Promise(r => setTimeout(r, 400)); return { text: '[{"i":0,"skip":true},{"i":1,"skip":true}]' }; };
