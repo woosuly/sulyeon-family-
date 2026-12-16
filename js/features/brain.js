@@ -294,7 +294,24 @@ const BR_STEP = { add_subscription: '정기결제 등록', add_doc: '서류 기�
     add_schedule: '일정 저장', add_reminder: '알림 설정', save_note: '메모 저장', add_shopping: '장보기 추가', add_wish: '가볼 곳 추가', watch_flight: '항공권 등록', propose_ledger: '가계부 카드', draft_message: '메시지 초안', open_app: '화면 열기' };
 
 // ── 실행 ──
-async function famAgent(q) {
+// 최근 올린 파일 (사진·PDF·텍스트): 요청이 파일을 가리키거나 방금 올렸으면 비서에게 같이 보여 줌
+const BR_DOC_REF = /(파일|첨부|자료|문서|사진|캡처|스샷|pdf|올린|일정표|이거|이것|위\s*내용|여기)/i;
+function brDocFor(q, opt) {
+    if (opt && opt.doc) return opt.doc;
+    const d = typeof famDocs !== 'undefined' && window.famDocLast ? famDocs[window.famDocLast] : null;
+    if (!d || !d.at) return null;
+    const age = Date.now() - d.at;
+    return age < 30 * 60e3 && (BR_DOC_REF.test(q) || age < 5 * 60e3) ? d : null;
+}
+function brFirstMsg(p, q, d) {
+    if (!d) return p === 'gemini' ? { role: 'user', parts: [{ text: q }] } : { role: 'user', content: q };
+    const t = d.text != null ? `[첨부 파일: ${d.name}]\n${d.text}\n\n${q}` : `[첨부 파일: ${d.name}]\n${q}`, im = d.text != null ? null : d.image;
+    if (p === 'gemini') return { role: 'user', parts: [...(im ? [{ inline_data: { mime_type: im.mime, data: im.data } }] : []), { text: t }] };
+    if (p === 'claude') return { role: 'user', content: im ? [{ type: im.mime === 'application/pdf' ? 'document' : 'image', source: { type: 'base64', media_type: im.mime, data: im.data } }, { type: 'text', text: t }] : t };
+    return { role: 'user', content: im ? [{ type: 'text', text: t }, im.mime === 'application/pdf' ? { type: 'file', file: { filename: im.name || d.name || 'document.pdf', file_data: 'data:application/pdf;base64,' + im.data } } : { type: 'image_url', image_url: { url: 'data:' + im.mime + ';base64,' + im.data } }] : t };
+}
+async function famAgent(q, opt) {
+    const doc = brDocFor(q, opt);
     const p = famProv(), key = (famKeys()[p] || '').trim();
     if (!key) return famAsk(q);
     const t0 = Date.now(), now = new Date(), me = famUser() || '정우설';
@@ -310,11 +327,11 @@ async function famAgent(q) {
 - 추천·조사만 원하면 저장하지 않는다. 돈 기록·메시지 전송은 propose_ledger·draft_message로 카드만 띄운다.
 - 날짜·사실은 도구로 확인한 것만 쓴다. 모르면 '확인 필요'.
 - 도구는 반드시 함수 호출로 실행한다. 답 글에 도구 이름·링크·'카드를 띄웠다'를 쓰는 것으로 대신하지 않는다. 호출하지 않았으면 했다고 말하지 않는다.
-- 답은 한국어, 결론 먼저, 짧은 문단과 '- ' 목록. 과장 없이. 마크다운 제목(#) 쓰지 않음.
+${doc ? `- 사용자가 파일(${doc.name})을 첨부했다. 파일 내용을 직접 읽고 처리한다. 일정이 여러 개면 add_schedule을 각각 호출하고, 연도가 없으면 지금 기준 가까운 미래로 본다. 저장한 목록을 답에 날짜순으로 적는다.\n` : ''}- 답은 한국어, 결론 먼저, 짧은 문단과 '- ' 목록. 과장 없이. 마크다운 제목(#) 쓰지 않음.
 [집안 현황]
 ${brSnapshot() || '(없음)'}
 ${typeof agNotesCtx === 'function' ? agNotesCtx() : ''}${hist ? '[앞선 대화]\n' + hist : ''}`;
-    const msgs = p === 'gemini' ? [{ role: 'user', parts: [{ text: q }] }] : [{ role: 'user', content: q }];
+    const msgs = [brFirstMsg(p, q, doc)];
     let text = '', err = '';
     try {
         for (let i = 0; i < BR_MAX_STEPS; i++) {
@@ -377,3 +394,10 @@ async function brRunsOpen() {
         <div style="max-height:50vh;overflow:auto;font-size:12px;white-space:pre-wrap;background:#f8fafc;border-radius:10px;padding:8px">${famEsc(txt || '문제 기록이 없습니다.')}</div>
         <div class="fam-btns"><button class="fam-btn pri" onclick="brCopy(${famEsc(JSON.stringify(txt))})">복사 (Claude에게 보내기용)</button></div>`);
 }
+
+// 방금 올린 파일을 두고 한 말('일정 반영해줘', '이거 장보기에 넣어줘')은 다른 규칙보다 먼저 비서에게 파일과 함께 넘김
+if (typeof famRoute === 'function') famRoute('첨부 파일', 5, t => {
+    if (!BR_DOC_REF.test(t) && !/(일정|반영|등록|넣어|추가|저장|정리|요약)/.test(t)) return false;
+    const d = brDocFor(t); if (!d || !(famKeys()[famProv()] || '').trim()) return false;
+    famAgent(t, { doc: d }); return true;
+});

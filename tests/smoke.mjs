@@ -125,6 +125,17 @@ try {
         await page.evaluate(() => { const i = famRoutes.findIndex(x => x.name === '시험 오류'); famRoutes.splice(i, 1); });
         eq(r, 'famSchCard');
     });
+    await test('입력 처리: 방금 올린 파일 두고 "일정 반영해줘" → 파일과 함께 비서로', async () => {
+        const r = await page.evaluate(() => {
+            const k = window.famKeys; window.famKeys = () => ({ claude: 'k', gpt: 'k', gemini: 'k' });
+            famDocs.docT = { name: '일정표.txt', text: '12/20 송년회 18:00 청주', at: Date.now() }; window.famDocLast = 'docT';
+            window.__hits = []; famRun('일정 반영해줘'); const hit = window.__hits[0];
+            const m = brFirstMsg('claude', '일정 반영해줘', famDocs.docT), img = brFirstMsg('gemini', 'q', { name: 'a.jpg', image: { mime: 'image/jpeg', data: 'AA' } });
+            delete famDocs.docT; window.famDocLast = null; window.famKeys = k;
+            return { hit, withText: /송년회/.test(m.content), img: !!img.parts[0].inline_data };
+        });
+        eq([r.hit, r.withText, r.img], ['famAgent', true, true]);
+    });
     await unspy();
     await test('여행 노트: 출장(해외 포함)은 💼 출장으로 따로', async () => {
         const r = await page.evaluate(() => ({ k: mapKind({ subType: '출장', mType: '해외' }), f: MAP_KIND.some(x => x[0] === '출장'), c: !!MAP_COLOR['출장'], ic: getTypeIcon('출장') }));

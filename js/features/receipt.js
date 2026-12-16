@@ -159,10 +159,12 @@ ${text}`, { maxTokens: 1200 });
             else if (isPdf) famDocs[id] = { name, image: { mime: 'application/pdf', data: await famReadB64(f), name } };
             else { const t = await f.text(); famDocs[id] = { name, text: t.length > 60000 ? t.slice(0, 60000) + '\n…(이후 생략)' : t }; }
         } catch (e) { famFeedAdd('⚠️ ' + famEsc(e.message)); return; }
+        famDocs[id].at = Date.now(); window.famDocLast = id;   // 바로 이어서 홈 입력창에 '일정 반영해줘' 해도 이 파일을 같이 봄
         const icon = isImg ? '🖼️' : isPdf ? '📕' : '📄', kb = f.size > 1048576 ? (f.size / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(f.size / 1024)) + 'KB';
         famFeedAdd(`<h5>${icon} ${famEsc(name)} <small style="color:#94a3b8;font-weight:500">${kb}</small></h5>
             <div style="display:flex;flex-wrap:wrap;gap:6px">
                 <button class="fam-btn pri" onclick="famDocRun('${id}','sum',this)">요약</button>
+                <button class="fam-btn" onclick="famDocAct('${id}','이 파일에 있는 일정을 모두 일정에 등록해 줘')">📅 일정 등록</button>
                 <select class="fam-btn" style="appearance:none;-webkit-appearance:none;width:auto !important;flex:none;margin:0;padding:8px 14px;font-family:inherit" onchange="if(this.value){famDocRun('${id}',this.value,this);this.value=''}"><option value="">🌐 번역 ▾</option>${FAM_LANGS.map(l => `<option value="${l[0]}">${l[1]}</option>`).join('')}</select>
             </div>
             <div style="display:flex;gap:6px;margin-top:8px"><input id="${id}-q" class="fam-sel" style="flex:1" placeholder="이 파일에 대해 질문하기" onkeydown="if(event.key==='Enter'){event.preventDefault();famDocRun('${id}','q',this)}"><button class="fam-btn" onclick="famDocRun('${id}','q',this)">묻기</button></div>`);
@@ -172,7 +174,9 @@ ${text}`, { maxTokens: 1200 });
         const L = mode === 'sum' || mode === 'q' ? FAM_LANGS[0] : famLangOf(mode);
         let task;
         if (mode === 'sum') task = '이 자료를 한국어로 요약하라. 맨 위에 한 줄 결론, 그다음 핵심 3~6개를 bullet로. 숫자·날짜·고유명사는 원문 그대로 정확히. 표가 있으면 핵심 수치만 정리.';
-        else if (mode === 'q') { const q = (document.getElementById(id + '-q').value || '').trim(); if (!q) { famToast('질문을 입력하세요'); return; } document.getElementById(id + '-q').value = ''; task = '이 자료를 근거로 질문에 한국어로 답하라. 자료에 없는 내용은 없다고 말하라.\n질문: ' + q; famMe(q); }
+        else if (mode === 'q') { const q = (document.getElementById(id + '-q').value || '').trim(); if (!q) { famToast('질문을 입력하세요'); return; } document.getElementById(id + '-q').value = '';
+            if (FAM_DOC_ACT.test(q)) { famDocAct(id, q); return; }   // 등록·반영 같은 실행 요청은 비서(도구 사용)로
+            task = '이 자료를 근거로 질문에 한국어로 답하라. 자료에 없는 내용은 없다고 말하라.\n질문: ' + q; famMe(q); }
         else task = `이 자료의 글을 ${L[1]}로 번역하라. 원문의 문단·목록 구조를 유지하고, 번역문만 출력하라. 사진이면 보이는 글자를 모두 옮긴다.`;
         const label = mode === 'sum' ? '요약' : mode === 'q' ? '답변' : L[1] + ' 번역';
         const c = famFeedAdd(`<span class="fam-spin"></span>${famEsc(d.name)} ${label} 중…`);
@@ -185,6 +189,14 @@ ${text}`, { maxTokens: 1200 });
                 <div class="fam-note">${famEsc(FAM_NAMES[famProv()])}</div>`;
             c.dataset.raw = out;
         } catch (e) { c.innerHTML = '⚠️ ' + famEsc(e.message); }
+    }
+    // 파일을 보며 실제로 저장하는 일(일정 등록·장보기·알림 등)은 비서에게 파일을 붙여서 맡김
+    const FAM_DOC_ACT = /(등록|반영|넣어|추가|저장|잡아|기록|알림|걸어)/;
+    function famDocAct(id, q) {
+        const d = famDocs[id]; if (!d) { famToast('파일을 다시 올려주세요'); return; }
+        famMe(q);
+        if (typeof famAgent === 'function' && (famKeys()[famProv()] || '').trim()) famAgent(q, { doc: d });
+        else famFeedAdd('⚠️ 비서 AI 키가 없어 파일 속 일정을 등록할 수 없습니다. 설정에서 AI 키를 넣어 주세요.');
     }
     function famCopy(oid) { const c = document.getElementById(oid).closest('.ff-card'); const t = c.dataset.raw || document.getElementById(oid).innerText; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => famToast('복사했습니다'), () => famToast('복사하지 못했습니다')); }
     function famDocToChat(oid) { const c = document.getElementById(oid).closest('.ff-card'); const t = c.dataset.raw || document.getElementById(oid).innerText; famChatSend(t.length > 3000 ? t.slice(0, 3000) + '…' : t); }
