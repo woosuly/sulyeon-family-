@@ -307,6 +307,11 @@ try {
         });
         eq(r, { a: true, b: false, w: false, calls: [{ on: true, room: 'SDI 전우회' }], html: true });
     });
+    await test('뉴스 브리핑: 공휴일 목록을 폰에 넘김(설날·대체공휴일 포함)', async () => {
+        const h = await page.evaluate(() => nrHoliList());
+        ok(/\d{4}-\d{2}-\d{2}/.test(h) && h.split(',').length >= 12, '공휴일 목록 ' + h.slice(0, 80));
+        ok(!h.includes('2026-12-26'), '토요일만으로는 넣지 않음');
+    });
     await test('메시지 받기: 정리 중에 또 부르면 끝날 때까지 기다림 + 보이스톡 알림은 버림', async () => {
         const r = await page.evaluate(async () => {
             window.famCallAI = async () => { await new Promise(r => setTimeout(r, 400)); return { text: '[{"i":0,"skip":true},{"i":1,"skip":true}]' }; };

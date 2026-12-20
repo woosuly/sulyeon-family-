@@ -693,6 +693,7 @@ public class SeolyeonNativePlugin extends Plugin {
         android.content.SharedPreferences.Editor e = NewsRelay.p(getContext()).edit();
         if (call.hasOption("on")) e.putBoolean("on", Boolean.TRUE.equals(call.getBoolean("on", false)));
         if (call.hasOption("room")) { String r = call.getString("room", "").trim(); if (!r.isEmpty()) e.putString("room", r); }
+        if (call.hasOption("holi")) e.putString("holi", call.getString("holi", ""));   // 공휴일 "yyyy-MM-dd,..." (앱이 넘겨 줌)
         e.apply();
         if (Boolean.TRUE.equals(call.getBoolean("send", false))) NewsRelay.trySend(getContext(), "수동");
         android.content.SharedPreferences sp = NewsRelay.p(getContext());

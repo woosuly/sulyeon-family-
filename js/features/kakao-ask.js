@@ -72,7 +72,7 @@ function kkSetHtml() {
 function nrSetHtml() {
     const N = kkN(); if (!N || !N.newsRelay) return '';
     setTimeout(nrLoad, 60);
-    return `<label class="fs-tog"><div><b>뉴스 브리핑 자동 공유</b><small>카톡으로 오는 '주요신문 헤드라인'에 청주 날씨를 붙여 보냄 · 하루 한 번, 아침 8시</small></div><input type="checkbox" id="nr-on" onchange="nrSave({on:this.checked})"></label>
+    return `<label class="fs-tog"><div><b>뉴스 브리핑 자동 공유</b><small>카톡으로 오는 '주요신문 헤드라인'에 청주 날씨를 붙여 보냄 · 평일 아침 8시 · 주말·공휴일 제외</small></div><input type="checkbox" id="nr-on" onchange="nrSave({on:this.checked})"></label>
         <div class="fs-row sub"><div><b>보낼 방</b><small id="nr-log">불러오는 중…</small></div><input id="nr-room" class="fam-in" style="max-width:140px" onchange="nrSave({room:this.value})"></div>
         <div class="fs-row sub"><div><small>그 방 알림이 하루 안에 한 번은 와 있어야 보낼 수 있음 · 없으면 8시 이후 그 방에 새 알림이 올 때 보냄(21시까지)</small></div><button class="fam-btn" onclick="nrSave({send:true})">지금 보내기</button></div>`;
 }
@@ -108,4 +108,12 @@ function nrFirstOn() {
     N.newsRelay({ on: true, room: 'SDI 전우회' }).catch(() => {});
     return true;
 }
-(() => { const wait = () => { if (window.firebase && firebase.auth) firebase.auth().onAuthStateChanged(u => { if (u) setTimeout(() => { kkWifeOff(); nrFirstOn(); }, 2000); }); else setTimeout(wait, 1000); }; wait(); })();
+// 앞으로 1년 공휴일(대체·임시·선거일 포함)을 폰에 넘겨 둠 → 그날은 뉴스 브리핑을 보내지 않음
+function nrHoliList() {
+    if (typeof famHoli !== 'function' || typeof famDs !== 'function') return '';
+    const out = [], d = new Date(); d.setHours(12, 0, 0, 0);
+    for (let i = 0; i < 400; i++, d.setDate(d.getDate() + 1)) { const ds = famDs(d); if (famHoli(ds)) out.push(ds); }
+    return out.join(',');
+}
+function nrHoliSync() { const N = kkN(); if (!N || !N.newsRelay) return; const h = nrHoliList(); if (h) N.newsRelay({ holi: h }).catch(() => {}); }
+(() => { const wait = () => { if (window.firebase && firebase.auth) firebase.auth().onAuthStateChanged(u => { if (u) setTimeout(() => { kkWifeOff(); nrFirstOn(); setTimeout(nrHoliSync, 3000); }, 2000); }); else setTimeout(wait, 1000); }; wait(); })();

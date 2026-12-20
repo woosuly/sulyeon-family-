@@ -16,6 +16,7 @@ import java.util.Locale;
  *   카톡은 단톡방에 보내는 공식 통로가 없어서, 그 방 알림의 '답장' 칸으로 보냄
  *   → 그 방 답장 칸이 없으면(24시간 안에 그 방 알림이 없었으면) 기다렸다가 그 방에 새 알림이 오면 그때 보냄 (그날 21시까지).
  *   보내는 시각은 아침 08:00 기준: 그 전에 받으면 08:00에 보내고, 08:00 이후에 받으면 바로 보냄.
+ *   주말·공휴일(앱이 넘겨 준 공휴일 목록)엔 보내지 않음.
  *   하루 한 번만 보냄. 처리 기록은 설정 화면에서 확인.
  */
 public class NewsRelay {
@@ -25,6 +26,12 @@ public class NewsRelay {
     static SharedPreferences p(Context c) { return c.getSharedPreferences(PREF, Context.MODE_PRIVATE); }
     static boolean on(Context c) { return p(c).getBoolean("on", false); }
     static String room(Context c) { return p(c).getString("room", "SDI 전우회"); }
+    /** 주말·공휴일이면 쉼 */
+    static boolean offDay(Context c) {
+        int w = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK);
+        if (w == java.util.Calendar.SATURDAY || w == java.util.Calendar.SUNDAY) return true;
+        return ("," + p(c).getString("holi", "") + ",").contains("," + today() + ",");
+    }
     static String today() { return new SimpleDateFormat("yyyy-MM-dd", Locale.KOREA).format(new Date()); }
     static void log(Context c, String s) { p(c).edit().putString("log", new SimpleDateFormat("M/d HH:mm", Locale.KOREA).format(new Date()) + " " + s).apply(); }
 
@@ -44,9 +51,10 @@ public class NewsRelay {
         // 1) 뉴스가 왔으면: 날씨 붙여 보낼 준비
         if (looksNews(text) && !target.equals(fromRoom)) {
             if (today().equals(sp.getString("sentDay", ""))) return;   // 오늘 이미 보냄 (카톡이 같은 알림을 다시 올릴 때 포함)
+            if (offDay(c)) { if (!today().equals(sp.getString("offLog", ""))) { sp.edit().putString("offLog", today()).apply(); log(c, "뉴스 받음 · 주말·공휴일이라 안 보냄"); } return; }
             final String body = text.trim();
             new Thread(() -> {
-                String msg = weather() + "\n\n" + body;
+                String msg = weather() + "\n\n" + shorten(body, 3000 - 120);
                 sp.edit().putString("pend", msg).putString("pendDay", today()).putInt("lastLen", body.length())
                         .putBoolean("cut", body.endsWith("…") || body.endsWith("...")).apply();
                 String got = "뉴스 " + body.length() + "자 받음(" + fromRoom + ")";
@@ -60,6 +68,31 @@ public class NewsRelay {
                 && !beforeSendTime() && Integer.parseInt(new SimpleDateFormat("H", Locale.KOREA).format(new Date())) < 21) {
             new Thread(() -> { try { Thread.sleep(1500); } catch (InterruptedException ignored) { } trySend(c, "대기하던 브리핑"); }).start();
         }
+    }
+
+    /** 3,000자 안으로 줄임: 기사마다 제목 + 첫 설명 한 토막 → 그래도 길면 제목만 → 그래도 길면 뒤를 자름 (AI 없이, 원문 표현 그대로) */
+    static String shorten(String t, int max) {
+        if (t.length() <= max) return t;
+        String a = trim(t, 1); if (a.length() <= max) return a;
+        String b = trim(t, 0); if (b.length() <= max) return b;
+        int cut = b.lastIndexOf('\n', max - 2); return b.substring(0, cut > 0 ? cut : max - 2) + "\n…";
+    }
+    /** keep: 제목 뒤 '...' 토막을 몇 개 남길지 */
+    static String trim(String t, int keep) {
+        StringBuilder o = new StringBuilder();
+        for (String line : t.split("\n")) {
+            String l = line.trim();
+            if (l.isEmpty()) continue;
+            if (l.startsWith("《") && o.length() > 0) o.append('\n');
+            if (l.startsWith("☞")) {
+                String[] seg = l.split("\\.\\.\\.");
+                StringBuilder s = new StringBuilder(seg[0].trim());
+                for (int i = 1; i <= keep && i < seg.length; i++) s.append("...").append(seg[i].trim());
+                l = s.toString();
+            }
+            o.append(l).append('\n');
+        }
+        return o.toString().trim();
     }
 
     static final int SEND_H = 8;
@@ -80,6 +113,7 @@ public class NewsRelay {
         SharedPreferences sp = p(c);
         String msg = sp.getString("pend", ""), target = room(c);
         if (msg.isEmpty()) return false;
+        if (offDay(c)) { sp.edit().remove("pend").apply(); log(c, "주말·공휴일이라 안 보냄"); return false; }
         if (today().equals(sp.getString("sentDay", ""))) { sp.edit().remove("pend").apply(); return false; }
         String[] err = new String[1];
         if (MsgHub.send(c, KAKAO, target, msg, err)) {
