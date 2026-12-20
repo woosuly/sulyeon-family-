@@ -66,7 +66,26 @@ function kkSetHtml() {
     const N = kkN(); if (!N || !N.kakaoAsk) return '';
     setTimeout(() => N.kakaoAsk({}).then(r => { const c = document.getElementById('kk-on'), b = document.getElementById('kk-bt'); if (c) c.checked = !!r.on; if (b) b.checked = r.btOnly !== false; }).catch(() => {}), 50);
     return `<label class="fs-tog"><div><b>"읽어드릴까요?" 묻기</b><small>받는 카톡방 · 연락처에 있는 사람의 문자</small></div><input type="checkbox" id="kk-on" onchange="kkN().kakaoAsk({on:this.checked});famToast(this.checked?'읽어드릴지 묻습니다':'묻지 않습니다')"></label>
-        <label class="fs-tog sub"><div><b>차·이어폰(블루투스) 연결됐을 때만</b></div><input type="checkbox" id="kk-bt" onchange="kkN().kakaoAsk({btOnly:this.checked})"></label>`;
+        <label class="fs-tog sub"><div><b>차·이어폰(블루투스) 연결됐을 때만</b></div><input type="checkbox" id="kk-bt" onchange="kkN().kakaoAsk({btOnly:this.checked})"></label>${nrSetHtml()}`;
+}
+// 뉴스 브리핑 자동 공유: 카톡으로 매일 오는 '주요신문 헤드라인'에 청주 날씨를 붙여 지정 방으로 (NewsRelay.java)
+function nrSetHtml() {
+    const N = kkN(); if (!N || !N.newsRelay) return '';
+    setTimeout(nrLoad, 60);
+    return `<label class="fs-tog"><div><b>뉴스 브리핑 자동 공유</b><small>카톡으로 오는 '주요신문 헤드라인'에 청주 날씨를 붙여 보냄 · 하루 한 번</small></div><input type="checkbox" id="nr-on" onchange="nrSave({on:this.checked})"></label>
+        <div class="fs-row sub"><div><b>보낼 방</b><small id="nr-log">불러오는 중…</small></div><input id="nr-room" class="fam-in" style="max-width:140px" onchange="nrSave({room:this.value})"></div>
+        <div class="fs-row sub"><div><small>그 방 알림이 하루 안에 한 번은 와 있어야 보낼 수 있음 · 없으면 그 방에 새 알림이 올 때 보냄(21시까지)</small></div><button class="fam-btn" onclick="nrSave({send:true})">지금 보내기</button></div>`;
+}
+function nrShow(r) {
+    const on = document.getElementById('nr-on'), rm = document.getElementById('nr-room'), lg = document.getElementById('nr-log');
+    if (on) on.checked = !!r.on; if (rm && document.activeElement !== rm) rm.value = r.room || '';
+    if (lg) lg.textContent = (r.log || '아직 받은 브리핑 없음') + (r.pend ? ' · 보낼 것 대기 중' : '');
+}
+function nrLoad() { const N = kkN(); if (N && N.newsRelay) N.newsRelay({}).then(nrShow).catch(() => {}); }
+async function nrSave(o) {
+    const N = kkN(); if (!N || !N.newsRelay) return;
+    try { const r = await N.newsRelay(o); nrShow(r); if (o.send) famToast(r.pend ? '아직 못 보냄 · 기록 확인' : (r.log || '보낼 브리핑이 없습니다')); else if ('on' in o) famToast(o.on ? '뉴스 브리핑을 ' + r.room + '에 공유합니다' : '자동 공유를 껐습니다'); }
+    catch (e) { famToast('설정 실패: ' + e.message); }
 }
 (function () {
     const wait = () => { const N = kkN(); if (N && N.addListener) { try { N.addListener('kakaoIn', d => kkPopup(d.room, d.from, d.text, d.n)); } catch (e) {} } };
@@ -82,4 +101,11 @@ function kkWifeOff() {
     try { localStorage.setItem('kkWifeOff1', '1'); } catch (e) {}
     return true;
 }
-(() => { const wait = () => { if (window.firebase && firebase.auth) firebase.auth().onAuthStateChanged(u => { if (u) setTimeout(kkWifeOff, 2000); }); else setTimeout(wait, 1000); }; wait(); })();
+// 정우설 폰: 처음 한 번 뉴스 브리핑 자동 공유를 'SDI 전우회'로 켜 둠
+function nrFirstOn() {
+    const N = kkN(); if (!N || !N.newsRelay || typeof famUser !== 'function' || famUser() !== '정우설') return false;
+    try { if (localStorage.getItem('nrOn1')) return false; localStorage.setItem('nrOn1', '1'); } catch (e) { return false; }
+    N.newsRelay({ on: true, room: 'SDI 전우회' }).catch(() => {});
+    return true;
+}
+(() => { const wait = () => { if (window.firebase && firebase.auth) firebase.auth().onAuthStateChanged(u => { if (u) setTimeout(() => { kkWifeOff(); nrFirstOn(); }, 2000); }); else setTimeout(wait, 1000); }; wait(); })();

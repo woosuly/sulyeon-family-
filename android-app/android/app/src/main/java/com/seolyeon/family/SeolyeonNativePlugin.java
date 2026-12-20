@@ -687,6 +687,20 @@ public class SeolyeonNativePlugin extends Plugin {
         r.put("list", list); call.resolve(r);
     }
 
+    /** 뉴스 브리핑 자동 공유 — {on?, room?, send?} → {on, room, log, lastLen, pend} (send:true면 대기 중인 브리핑을 지금 보내 봄) */
+    @PluginMethod
+    public void newsRelay(PluginCall call) {
+        android.content.SharedPreferences.Editor e = NewsRelay.p(getContext()).edit();
+        if (call.hasOption("on")) e.putBoolean("on", Boolean.TRUE.equals(call.getBoolean("on", false)));
+        if (call.hasOption("room")) { String r = call.getString("room", "").trim(); if (!r.isEmpty()) e.putString("room", r); }
+        e.apply();
+        if (Boolean.TRUE.equals(call.getBoolean("send", false))) NewsRelay.trySend(getContext(), "수동");
+        android.content.SharedPreferences sp = NewsRelay.p(getContext());
+        JSObject r = new JSObject(); r.put("on", NewsRelay.on(getContext())); r.put("room", NewsRelay.room(getContext())); r.put("log", sp.getString("log", ""));
+        r.put("lastLen", sp.getInt("lastLen", 0)); r.put("pend", !sp.getString("pend", "").isEmpty()); r.put("sentDay", sp.getString("sentDay", ""));
+        call.resolve(r);
+    }
+
     /** 파일을 폰 '다운로드' 폴더에 저장하고 (open:true면) 바로 열기 — {name, data(base64), mime} */
     @PluginMethod
     public void saveFile(PluginCall call) {

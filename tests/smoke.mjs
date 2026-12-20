@@ -294,6 +294,19 @@ try {
         });
         eq(r, { me: false, w1: true, w2: false, calls: [['ask', false], ['rooms', 0]] });
     });
+    await test('뉴스 브리핑 공유: 정우설 폰에서 처음 한 번 SDI 전우회로 켬 + 설정 화면', async () => {
+        const r = await page.evaluate(() => {
+            const cu = localStorage.getItem('chatUser'), prev = typeof chatUser !== 'undefined' ? chatUser : undefined, setU = v => { try { chatUser = v; } catch (e) { window.chatUser = v; } };
+            localStorage.removeItem('nrOn1'); const n0 = window.__nativeCalls.length;
+            setU('정우설'); localStorage.setItem('chatUser', '정우설');
+            const a = nrFirstOn(), b = nrFirstOn();
+            setU('한미연'); localStorage.setItem('chatUser', '한미연'); localStorage.removeItem('nrOn1'); const w = nrFirstOn();
+            setU(prev); if (cu) localStorage.setItem('chatUser', cu); else localStorage.removeItem('chatUser'); localStorage.removeItem('nrOn1');
+            const calls = window.__nativeCalls.slice(n0).filter(c => c[0] === 'N.newsRelay').map(c => c[1]);
+            return { a, b, w, calls, html: /뉴스 브리핑 자동 공유/.test(nrSetHtml()) };
+        });
+        eq(r, { a: true, b: false, w: false, calls: [{ on: true, room: 'SDI 전우회' }], html: true });
+    });
     await test('메시지 받기: 정리 중에 또 부르면 끝날 때까지 기다림 + 보이스톡 알림은 버림', async () => {
         const r = await page.evaluate(async () => {
             window.famCallAI = async () => { await new Promise(r => setTimeout(r, 400)); return { text: '[{"i":0,"skip":true},{"i":1,"skip":true}]' }; };

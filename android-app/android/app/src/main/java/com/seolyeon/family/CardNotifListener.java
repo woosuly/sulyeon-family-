@@ -71,6 +71,7 @@ public class CardNotifListener extends NotificationListenerService {
                 if (room == null || room.isEmpty()) return;
                 CardQueue.kakaoSeen(this, room, group);
                 MsgHub.remember(this, pkg, room, n);   // 답장 칸 기억 (말로 "OO방에 보내 줘")
+                try { NewsRelay.onKakao(this, room, longest(x)); } catch (Exception ignored) { }   // 뉴스 브리핑 → 날씨 붙여 지정 방에 공유
                 boolean allow = CardQueue.kakaoAllowed(this, room);
                 CharSequence body = x.getCharSequence(Notification.EXTRA_TEXT);
                 if (body == null) return;
@@ -129,6 +130,18 @@ public class CardNotifListener extends NotificationListenerService {
                 SeolyeonNativePlugin.fireCardQueued(total);
             }
         } catch (Exception ignored) { }
+    }
+
+    /** 알림에 담긴 글 중 가장 긴 것 (긴 글은 큰 글씨 칸이나 대화 목록 마지막에 통째로 들어옴) */
+    private static String longest(Bundle x) {
+        String best = "";
+        CharSequence[] cs = { x.getCharSequence(Notification.EXTRA_BIG_TEXT), x.getCharSequence(Notification.EXTRA_TEXT) };
+        for (CharSequence c : cs) if (c != null && c.length() > best.length()) best = c.toString();
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            Parcelable[] ms = x.getParcelableArray(Notification.EXTRA_MESSAGES);
+            if (ms != null) for (Parcelable m : ms) if (m instanceof Bundle) { CharSequence t = ((Bundle) m).getCharSequence("text"); if (t != null && t.length() > best.length()) best = t.toString(); }
+        }
+        return best;
     }
 
     private static void addCs(Set<String> s, CharSequence cs) {

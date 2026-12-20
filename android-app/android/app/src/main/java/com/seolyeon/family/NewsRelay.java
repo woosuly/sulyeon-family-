@@ -1,0 +1,96 @@
+package com.seolyeon.family;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+/**
+ * 뉴스 브리핑 자동 공유 (정우설 폰)
+ *   카톡으로 매일 오는 "★★12월 21일 주요신문 헤드라인★★" 같은 글을 받으면
+ *   맨 위에 청주 날씨를 붙여 지정한 카톡방(기본: SDI 전우회)에 바로 보냄.
+ *   카톡은 단톡방에 보내는 공식 통로가 없어서, 그 방 알림의 '답장' 칸으로 보냄
+ *   → 그 방 답장 칸이 없으면(24시간 안에 그 방 알림이 없었으면) 기다렸다가 그 방에 새 알림이 오면 그때 보냄 (그날 21시까지).
+ *   하루 한 번만 보냄. 처리 기록은 설정 화면에서 확인.
+ */
+public class NewsRelay {
+    static final String PREF = "news_relay", KAKAO = "com.kakao.talk";
+    static final double LAT = 36.6424, LON = 127.4890;   // 청주
+
+    static SharedPreferences p(Context c) { return c.getSharedPreferences(PREF, Context.MODE_PRIVATE); }
+    static boolean on(Context c) { return p(c).getBoolean("on", false); }
+    static String room(Context c) { return p(c).getString("room", "SDI 전우회"); }
+    static String today() { return new SimpleDateFormat("yyyy-MM-dd", Locale.KOREA).format(new Date()); }
+    static void log(Context c, String s) { p(c).edit().putString("log", new SimpleDateFormat("M/d HH:mm", Locale.KOREA).format(new Date()) + " " + s).apply(); }
+
+    /** 뉴스 브리핑처럼 보이는 글 */
+    static boolean looksNews(String t) {
+        if (t == null || t.length() < 300) return false;
+        if (t.contains("주요신문 헤드라인") || t.contains("주요 신문 헤드라인")) return true;
+        int sec = t.split("《", -1).length - 1, items = t.split("☞", -1).length - 1;
+        return sec >= 3 && items >= 8;
+    }
+
+    /** 카톡 알림마다 호출 (방 이름, 글) */
+    static void onKakao(Context c, String fromRoom, String text) {
+        if (!on(c)) return;
+        String target = room(c);
+        SharedPreferences sp = p(c);
+        // 1) 뉴스가 왔으면: 날씨 붙여 보낼 준비
+        if (looksNews(text) && !target.equals(fromRoom)) {
+            if (today().equals(sp.getString("sentDay", ""))) return;   // 오늘 이미 보냄 (카톡이 같은 알림을 다시 올릴 때 포함)
+            final String body = text.trim();
+            new Thread(() -> {
+                String msg = weather() + "\n\n" + body;
+                sp.edit().putString("pend", msg).putString("pendDay", today()).putInt("lastLen", body.length())
+                        .putBoolean("cut", body.endsWith("…") || body.endsWith("...")).apply();
+                trySend(c, "뉴스 " + body.length() + "자 받음(" + fromRoom + ")");
+            }).start();
+            return;
+        }
+        // 2) 보낼 방에 새 알림이 왔고, 오늘 못 보낸 게 있으면 지금 보냄 (21시까지)
+        if (target.equals(fromRoom) && today().equals(sp.getString("pendDay", "")) && !sp.getString("pend", "").isEmpty()
+                && Integer.parseInt(new SimpleDateFormat("H", Locale.KOREA).format(new Date())) < 21) {
+            new Thread(() -> { try { Thread.sleep(1500); } catch (InterruptedException ignored) { } trySend(c, "대기하던 브리핑"); }).start();
+        }
+    }
+
+    static synchronized boolean trySend(Context c, String what) {
+        SharedPreferences sp = p(c);
+        String msg = sp.getString("pend", ""), target = room(c);
+        if (msg.isEmpty()) return false;
+        if (today().equals(sp.getString("sentDay", ""))) { sp.edit().remove("pend").apply(); return false; }
+        String[] err = new String[1];
+        if (MsgHub.send(c, KAKAO, target, msg, err)) {
+            sp.edit().remove("pend").putString("sentDay", today()).apply();
+            log(c, what + " → " + target + " 보냄" + (sp.getBoolean("cut", false) ? " (알림에 일부만 담겨 잘렸을 수 있음)" : ""));
+            return true;
+        }
+        log(c, what + " → " + target + " 대기: " + err[0]);
+        return false;
+    }
+
+    /** "🌤 12/21(월) 청주 날씨 · 맑음 · 지금 -3° · 최저 -8° / 최고 2° · 비 올 확률 10%" */
+    static String weather() {
+        String day = new SimpleDateFormat("M/d(E)", Locale.KOREA).format(new Date());
+        try {
+            java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL("https://api.open-meteo.com/v1/forecast?latitude=" + LAT + "&longitude=" + LON
+                    + "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&forecast_days=1&timezone=Asia%2FSeoul").openConnection();
+            h.setConnectTimeout(8000); h.setReadTimeout(8000);
+            java.io.InputStream in = h.getInputStream(); java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[4096]; int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n); in.close();
+            JSONObject j = new JSONObject(bo.toString("UTF-8")), cur = j.getJSONObject("current"), d = j.getJSONObject("daily");
+            int code = d.getJSONArray("weather_code").optInt(0, cur.optInt("weather_code", 0));
+            long tmax = Math.round(d.getJSONArray("temperature_2m_max").getDouble(0)), tmin = Math.round(d.getJSONArray("temperature_2m_min").getDouble(0)), now = Math.round(cur.getDouble("temperature_2m"));
+            int pop = d.getJSONArray("precipitation_probability_max").optInt(0, -1);
+            return icon(code) + " " + day + " 청주 날씨 · " + GlanceWidget.wxDesc(code) + " · 지금 " + now + "° · 최저 " + tmin + "° / 최고 " + tmax + "°" + (pop >= 0 ? " · 비·눈 올 확률 " + pop + "%" : "");
+        } catch (Exception e) {
+            return "🌤 " + day + " 청주 날씨는 지금 불러오지 못했습니다";
+        }
+    }
+    static String icon(int c) { return c <= 0 ? "☀️" : c <= 2 ? "🌤" : c == 3 ? "☁️" : c <= 48 ? "🌫" : c <= 67 ? "🌧" : c <= 77 ? "❄️" : c <= 82 ? "🌦" : c <= 86 ? "❄️" : "⛈"; }
+}
