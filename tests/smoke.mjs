@@ -281,6 +281,19 @@ try {
         ok(/취소 \+4,109원/.test(r.html) && !/--/.test(r.html), '취소 표시 ' + r.html);
         ok(/-4,109원/.test(r.html2), '지출 표시 ' + r.html2);
     });
+    await test('한미연 폰: 카톡·문자 묻기와 카톡 방을 처음 한 번 끔 (정우설 폰은 그대로)', async () => {
+        const r = await page.evaluate(async () => {
+            const cu = localStorage.getItem('chatUser');
+            localStorage.removeItem('kkWifeOff1'); const n0 = window.__nativeCalls.length;
+            const me = kkWifeOff();
+            const prev = typeof chatUser !== 'undefined' ? chatUser : undefined; const setU = v => { try { chatUser = v; } catch (e) { window.chatUser = v; } }; setU('한미연'); localStorage.setItem('chatUser', '한미연');
+            const w1 = kkWifeOff(), w2 = kkWifeOff();
+            setU(prev); if (cu) localStorage.setItem('chatUser', cu); else localStorage.removeItem('chatUser'); localStorage.removeItem('kkWifeOff1');
+            const calls = window.__nativeCalls.slice(n0).filter(c => /kakaoAsk|setKakaoRooms/.test(c[0])).map(c => c[0] === 'N.kakaoAsk' ? ['ask', c[1].on] : ['rooms', c[1].rooms.length]);
+            return { me, w1, w2, calls };
+        });
+        eq(r, { me: false, w1: true, w2: false, calls: [['ask', false], ['rooms', 0]] });
+    });
     await test('메시지 받기: 정리 중에 또 부르면 끝날 때까지 기다림 + 보이스톡 알림은 버림', async () => {
         const r = await page.evaluate(async () => {
             window.famCallAI = async () => { await new Promise(r => setTimeout(r, 400)); return { text: '[{"i":0,"skip":true},{"i":1,"skip":true}]' }; };

@@ -72,3 +72,14 @@ function kkSetHtml() {
     const wait = () => { const N = kkN(); if (N && N.addListener) { try { N.addListener('kakaoIn', d => kkPopup(d.room, d.from, d.text, d.n)); } catch (e) {} } };
     window.addEventListener('load', () => setTimeout(wait, 800));
 })();
+
+// 한미연 폰: 카톡·문자가 원래 알림과 설연 팝업으로 두 번 오는 게 불편 → 처음 한 번 '읽어드릴까요?'와 카톡 받을 방을 꺼 둠 (설정 → 문자·카톡에서 다시 켤 수 있음)
+function kkWifeOff() {
+    const N = kkN(); if (!N || !N.kakaoAsk || typeof famUser !== 'function' || famUser() !== '한미연') return false;
+    try { if (localStorage.getItem('kkWifeOff1')) return false; } catch (e) { return false; }
+    N.kakaoAsk({ on: false }).catch(() => {});
+    if (N.setKakaoRooms) N.setKakaoRooms({ rooms: [] }).catch(() => {});
+    try { localStorage.setItem('kkWifeOff1', '1'); } catch (e) {}
+    return true;
+}
+(() => { const wait = () => { if (window.firebase && firebase.auth) firebase.auth().onAuthStateChanged(u => { if (u) setTimeout(kkWifeOff, 2000); }); else setTimeout(wait, 1000); }; wait(); })();
