@@ -15,6 +15,7 @@ import java.util.Locale;
  *   맨 위에 청주 날씨를 붙여 지정한 카톡방(기본: SDI 전우회)에 바로 보냄.
  *   카톡은 단톡방에 보내는 공식 통로가 없어서, 그 방 알림의 '답장' 칸으로 보냄
  *   → 그 방 답장 칸이 없으면(24시간 안에 그 방 알림이 없었으면) 기다렸다가 그 방에 새 알림이 오면 그때 보냄 (그날 21시까지).
+ *   보내는 시각은 아침 08:00 기준: 그 전에 받으면 08:00에 보내고, 08:00 이후에 받으면 바로 보냄.
  *   하루 한 번만 보냄. 처리 기록은 설정 화면에서 확인.
  */
 public class NewsRelay {
@@ -48,15 +49,31 @@ public class NewsRelay {
                 String msg = weather() + "\n\n" + body;
                 sp.edit().putString("pend", msg).putString("pendDay", today()).putInt("lastLen", body.length())
                         .putBoolean("cut", body.endsWith("…") || body.endsWith("...")).apply();
-                trySend(c, "뉴스 " + body.length() + "자 받음(" + fromRoom + ")");
+                String got = "뉴스 " + body.length() + "자 받음(" + fromRoom + ")";
+                if (beforeSendTime()) { schedule(c); log(c, got + " → 08:00에 보냄"); }
+                else trySend(c, got);
             }).start();
             return;
         }
         // 2) 보낼 방에 새 알림이 왔고, 오늘 못 보낸 게 있으면 지금 보냄 (21시까지)
         if (target.equals(fromRoom) && today().equals(sp.getString("pendDay", "")) && !sp.getString("pend", "").isEmpty()
-                && Integer.parseInt(new SimpleDateFormat("H", Locale.KOREA).format(new Date())) < 21) {
+                && !beforeSendTime() && Integer.parseInt(new SimpleDateFormat("H", Locale.KOREA).format(new Date())) < 21) {
             new Thread(() -> { try { Thread.sleep(1500); } catch (InterruptedException ignored) { } trySend(c, "대기하던 브리핑"); }).start();
         }
+    }
+
+    static final int SEND_H = 8;
+    static boolean beforeSendTime() { return java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) < SEND_H; }
+    /** 오늘 08:00에 깨워 보내기 (정확한 알람 권한이 없으면 몇 분 늦을 수 있음) */
+    static void schedule(Context c) {
+        java.util.Calendar t = java.util.Calendar.getInstance();
+        t.set(java.util.Calendar.HOUR_OF_DAY, SEND_H); t.set(java.util.Calendar.MINUTE, 0); t.set(java.util.Calendar.SECOND, 0); t.set(java.util.Calendar.MILLISECOND, 0);
+        android.app.AlarmManager am = (android.app.AlarmManager) c.getSystemService(Context.ALARM_SERVICE); if (am == null) return;
+        android.app.PendingIntent pi = android.app.PendingIntent.getBroadcast(c, 8800, new android.content.Intent(c, NewsRelayAlarm.class),
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+        boolean exact = android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
+        if (exact) am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, t.getTimeInMillis(), pi);
+        else am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, t.getTimeInMillis(), pi);
     }
 
     static synchronized boolean trySend(Context c, String what) {

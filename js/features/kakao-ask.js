@@ -72,9 +72,9 @@ function kkSetHtml() {
 function nrSetHtml() {
     const N = kkN(); if (!N || !N.newsRelay) return '';
     setTimeout(nrLoad, 60);
-    return `<label class="fs-tog"><div><b>뉴스 브리핑 자동 공유</b><small>카톡으로 오는 '주요신문 헤드라인'에 청주 날씨를 붙여 보냄 · 하루 한 번</small></div><input type="checkbox" id="nr-on" onchange="nrSave({on:this.checked})"></label>
+    return `<label class="fs-tog"><div><b>뉴스 브리핑 자동 공유</b><small>카톡으로 오는 '주요신문 헤드라인'에 청주 날씨를 붙여 보냄 · 하루 한 번, 아침 8시</small></div><input type="checkbox" id="nr-on" onchange="nrSave({on:this.checked})"></label>
         <div class="fs-row sub"><div><b>보낼 방</b><small id="nr-log">불러오는 중…</small></div><input id="nr-room" class="fam-in" style="max-width:140px" onchange="nrSave({room:this.value})"></div>
-        <div class="fs-row sub"><div><small>그 방 알림이 하루 안에 한 번은 와 있어야 보낼 수 있음 · 없으면 그 방에 새 알림이 올 때 보냄(21시까지)</small></div><button class="fam-btn" onclick="nrSave({send:true})">지금 보내기</button></div>`;
+        <div class="fs-row sub"><div><small>그 방 알림이 하루 안에 한 번은 와 있어야 보낼 수 있음 · 없으면 8시 이후 그 방에 새 알림이 올 때 보냄(21시까지)</small></div><button class="fam-btn" onclick="nrSave({send:true})">지금 보내기</button></div>`;
 }
 function nrShow(r) {
     const on = document.getElementById('nr-on'), rm = document.getElementById('nr-room'), lg = document.getElementById('nr-log');
