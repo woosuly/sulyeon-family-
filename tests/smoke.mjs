@@ -262,6 +262,25 @@ try {
         ok(!r.none, '기록란 없음');
         eq(r.memo, '올리브영 · 어머니 선물');
     });
+    await test('카드 취소: 여러 형식 해석 + 원 결제와 상쇄 + 표시에 -- 없음', async () => {
+        const r = await page.evaluate(async () => {
+            const p1 = ibParseCard('[삼성카드]1089취소 11/11 주식회사차지비 -4,109원 q.samsungcard.com/abc', Date.parse('2026-11-12'));
+            const p2 = ibParseCard('삼성1089취소 정*설 4,109원 일시불 11/13 07:09 지에스차지비 누적2,235,662원', Date.parse('2026-11-14'));
+            const p3 = ibParseCard('[신한카드] 1234 승인취소 12/18 15:20 스타벅스청주 -5,600원', Date.parse('2026-12-19'));
+            const orig = { id: 'as_o1', type: '지출', amt: 4109, date: '2026-11-09', memo: '지에스차지비', category: '교통', member: '정우설', src: 'card' };
+            await db.collection('assets').doc('as_o1').set(orig); await db.collection('inbox').doc('cx1').set({ id: 'cx1', status: 'pending' });
+            const keep = window.anaAll; window.anaAll = () => [orig];
+            await ibCardSave({ id: 'cx1', cancel: true, amt: -4109, date: '2026-11-11', merchant: '주식회사차지비', category: '기타지출', member: '정우설' }, '기타지출', '');
+            window.anaAll = keep;
+            const a = window.__db['assets/as_cx1'], o = window.__db['assets/as_o1'];
+            return { p1: p1 && [p1.cancel, p1.amt], p2: p2 && [p2.cancel, p2.amt, p2.merchant], p3: p3 && [p3.cancel, p3.amt], amt: a.amt, of: a.cancelOf, cat: a.category, by: o.canceledBy,
+                html: asAmtHtml({ type: '지출', amt: -4109 }), html2: asAmtHtml({ type: '지출', amt: 4109 }) };
+        });
+        eq([r.p1, r.p2, r.p3], [[true, 4109], [true, 4109, '지에스차지비'], [true, 5600]]);
+        eq([r.amt, r.of, r.cat, r.by], [-4109, 'as_o1', '교통', 'as_cx1']);
+        ok(/취소 \+4,109원/.test(r.html) && !/--/.test(r.html), '취소 표시 ' + r.html);
+        ok(/-4,109원/.test(r.html2), '지출 표시 ' + r.html2);
+    });
     await test('메시지 받기: 정리 중에 또 부르면 끝날 때까지 기다림 + 보이스톡 알림은 버림', async () => {
         const r = await page.evaluate(async () => {
             window.famCallAI = async () => { await new Promise(r => setTimeout(r, 400)); return { text: '[{"i":0,"skip":true},{"i":1,"skip":true}]' }; };

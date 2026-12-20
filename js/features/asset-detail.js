@@ -177,7 +177,7 @@
                         <div style="font-size:13px;font-weight:600;color:#1e293b;">${escHtml(item.memo||'내용 없음')}</div>`;
                     const right = document.createElement('div');
                     right.style.cssText = 'text-align:right;flex-shrink:0;margin-left:10px;';
-                    right.innerHTML = `<div style="font-size:14px;font-weight:800;color:${item.type==='수입'?'#166534':'#991b1b'};">${item.type==='수입'?'+':'-'}${Number(item.amt).toLocaleString()}원</div>`;
+                    right.innerHTML = `<div style="font-size:14px;font-weight:800;">${asAmtHtml(item)}</div>`;
                     const btn = document.createElement('button');
                     btn.className = 'sch-item-action-btn'; btn.textContent = '•••';
                     btn.onclick = (e) => { e.stopPropagation(); closeAssetDayModal(); openAssetEntryModal(item, ds); };

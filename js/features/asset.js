@@ -59,6 +59,13 @@
                     b.onclick = ev => { ev.stopPropagation(); openAssetDayModal(ds); };
                     cell.appendChild(b);
                 }
+                if (exp < 0) {   // 그날 취소(환급)가 더 많으면
+                    const b = document.createElement('div');
+                    b.style.cssText = 'font-size:10px;font-weight:700;color:#0f766e;background:#f0fdfa;border-radius:4px;padding:1px 3px;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+                    b.textContent = '+' + asShort(-exp); b.title = '취소 ' + (-exp).toLocaleString() + '원';
+                    b.onclick = ev => { ev.stopPropagation(); openAssetDayModal(ds); };
+                    cell.appendChild(b);
+                }
                 if (exp > 0) {
                     const b = document.createElement('div');
                     b.style.cssText = 'font-size:10px;font-weight:700;color:#991b1b;background:#fef2f2;border-radius:4px;padding:1px 3px;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
@@ -74,8 +81,16 @@
 
         // ── 입력 도우미: 금액 쉼표, 빠른 금액, 내용 보고 분류 자동 선택 ──
         let asCatTouched = false;
-        function asAmtFmt(el) { const v = String(el.value).replace(/[^\d]/g, ''); el.value = v ? Number(v).toLocaleString('ko-KR') : ''; }
-        function asAmtAdd(n) { const el = document.getElementById('as-amt'); const v = Number(String(el.value).replace(/[^\d]/g, '')) || 0; el.value = n ? (v + n).toLocaleString('ko-KR') : ''; }
+        function asAmtFmt(el) { const neg = /^\s*-/.test(el.value), v = String(el.value).replace(/[^\d]/g, ''); el.value = v ? (neg ? '-' : '') + Number(v).toLocaleString('ko-KR') : (neg ? '-' : ''); }   // 취소(마이너스) 금액은 부호 유지
+        function asAmtAdd(n) { const el = document.getElementById('as-amt'); const v = Number(String(el.value).replace(/[^\d-]/g, '')) || 0; el.value = n ? (v + n).toLocaleString('ko-KR') : ''; }
+        // 가계부 금액 표시: 지출은 -, 수입은 +, 카드 취소(마이너스 지출)는 '취소 +금액', 취소된 원 결제는 줄 긋기
+        function asAmtHtml(item) {
+            const a = Number(item.amt) || 0, w = Math.abs(a).toLocaleString('ko-KR') + '원';
+            if (item.type === '수입') return `<span style="color:#166534">+${w}</span>`;
+            if (a < 0) return `<span style="color:#0f766e">취소 +${w}</span>`;
+            if (item.canceledBy) return `<span style="color:#94a3b8;text-decoration:line-through">-${w}</span><div style="font-size:10px;color:#0f766e;font-weight:700">취소됨</div>`;
+            return `<span style="color:#991b1b">-${w}</span>`;
+        }
         function asMemoCat(memo) {
             if (asCatTouched || document.getElementById('as-type').value !== '지출' || !memo.trim()) return;
             const c = (typeof famHistCat === 'function' && famHistCat(memo, '지출')) || (typeof famGuessCat === 'function' ? famGuessCat(memo, '지출') : '');
