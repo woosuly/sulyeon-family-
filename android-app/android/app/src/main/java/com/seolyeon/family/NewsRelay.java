@@ -113,7 +113,7 @@ public class NewsRelay {
         SharedPreferences sp = p(c);
         String msg = sp.getString("pend", ""), target = room(c);
         if (msg.isEmpty()) return false;
-        if (offDay(c)) { sp.edit().remove("pend").apply(); log(c, "주말·공휴일이라 안 보냄"); return false; }
+        if (offDay(c) && !what.equals("시험 발송")) { sp.edit().remove("pend").apply(); log(c, "주말·공휴일이라 안 보냄"); return false; }
         if (today().equals(sp.getString("sentDay", ""))) { sp.edit().remove("pend").apply(); return false; }
         String[] err = new String[1];
         if (MsgHub.send(c, KAKAO, target, msg, err)) {

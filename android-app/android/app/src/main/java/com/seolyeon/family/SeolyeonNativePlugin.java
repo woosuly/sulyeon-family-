@@ -695,6 +695,20 @@ public class SeolyeonNativePlugin extends Plugin {
         if (call.hasOption("room")) { String r = call.getString("room", "").trim(); if (!r.isEmpty()) e.putString("room", r); }
         if (call.hasOption("holi")) e.putString("holi", call.getString("holi", ""));   // 공휴일 "yyyy-MM-dd,..." (앱이 넘겨 줌)
         e.apply();
+        String paste = call.getString("text", "");
+        if (paste != null && paste.trim().length() > 0) {   // 붙여 넣은 뉴스로 지금 시험 발송 (날씨 붙이고 3,000자 안으로)
+            final android.content.Context ctx = getContext(); final String body = paste.trim();
+            new Thread(() -> {
+                NewsRelay.p(ctx).edit().putString("pend", NewsRelay.weather() + "\n\n" + NewsRelay.shorten(body, 3000 - 120))
+                        .putString("pendDay", NewsRelay.today()).putInt("lastLen", body.length()).putBoolean("cut", false).remove("sentDay").apply();
+                NewsRelay.trySend(ctx, "시험 발송");
+                android.content.SharedPreferences sp = NewsRelay.p(ctx);
+                JSObject r = new JSObject(); r.put("on", NewsRelay.on(ctx)); r.put("room", NewsRelay.room(ctx)); r.put("log", sp.getString("log", ""));
+                r.put("lastLen", sp.getInt("lastLen", 0)); r.put("pend", !sp.getString("pend", "").isEmpty()); r.put("sentDay", sp.getString("sentDay", ""));
+                call.resolve(r);
+            }).start();
+            return;
+        }
         if (Boolean.TRUE.equals(call.getBoolean("send", false))) NewsRelay.trySend(getContext(), "수동");
         android.content.SharedPreferences sp = NewsRelay.p(getContext());
         JSObject r = new JSObject(); r.put("on", NewsRelay.on(getContext())); r.put("room", NewsRelay.room(getContext())); r.put("log", sp.getString("log", ""));

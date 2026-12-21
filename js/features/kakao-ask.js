@@ -74,7 +74,8 @@ function nrSetHtml() {
     setTimeout(nrLoad, 60);
     return `<label class="fs-tog"><div><b>뉴스 브리핑 자동 공유</b><small>카톡으로 오는 '주요신문 헤드라인'에 청주 날씨를 붙여 보냄 · 평일 아침 8시 · 주말·공휴일 제외</small></div><input type="checkbox" id="nr-on" onchange="nrSave({on:this.checked})"></label>
         <div class="fs-row sub"><div><b>보낼 방</b><small id="nr-log">불러오는 중…</small></div><input id="nr-room" class="fam-in" style="max-width:140px" onchange="nrSave({room:this.value})"></div>
-        <div class="fs-row sub"><div><small>그 방 알림이 하루 안에 한 번은 와 있어야 보낼 수 있음 · 없으면 8시 이후 그 방에 새 알림이 올 때 보냄(21시까지)</small></div><button class="fam-btn" onclick="nrSave({send:true})">지금 보내기</button></div>`;
+        <div class="fs-row sub"><div><small>그 방 알림이 하루 안에 한 번은 와 있어야 보낼 수 있음 · 없으면 8시 이후 그 방에 새 알림이 올 때 보냄(21시까지)</small></div><button class="fam-btn" onclick="nrSave({send:true})">지금 보내기</button></div>
+        <div class="fs-row sub"><textarea id="nr-paste" class="fam-in" rows="2" placeholder="시험: 뉴스 글을 붙여 넣고 →" style="flex:1"></textarea><button class="fam-btn pri" onclick="nrPaste()">붙여 보내기</button></div>`;
 }
 function nrShow(r) {
     const on = document.getElementById('nr-on'), rm = document.getElementById('nr-room'), lg = document.getElementById('nr-log');
@@ -82,9 +83,15 @@ function nrShow(r) {
     if (lg) lg.textContent = (r.log || '아직 받은 브리핑 없음') + (r.pend ? ' · 보낼 것 대기 중' : '');
 }
 function nrLoad() { const N = kkN(); if (N && N.newsRelay) N.newsRelay({}).then(nrShow).catch(() => {}); }
+async function nrPaste() {
+    const el = document.getElementById('nr-paste'); let t = (el && el.value || '').trim();
+    if (!t) { try { t = (await navigator.clipboard.readText() || '').trim(); } catch (e) {} }
+    if (t.length < 100) { famToast('뉴스 글을 붙여 넣어 주세요'); return; }
+    famToast('날씨 붙여 보내는 중…'); await nrSave({ text: t }); if (el) el.value = '';
+}
 async function nrSave(o) {
     const N = kkN(); if (!N || !N.newsRelay) return;
-    try { const r = await N.newsRelay(o); nrShow(r); if (o.send) famToast(r.pend ? '아직 못 보냄 · 기록 확인' : (r.log || '보낼 브리핑이 없습니다')); else if ('on' in o) famToast(o.on ? '뉴스 브리핑을 ' + r.room + '에 공유합니다' : '자동 공유를 껐습니다'); }
+    try { const r = await N.newsRelay(o); nrShow(r); if (o.text) famToast(r.pend ? '아직 못 보냄 — 그 방에 새 카톡이 오면 바로 보냅니다' : r.room + '에 보냈습니다'); else if (o.send) famToast(r.pend ? '아직 못 보냄 · 기록 확인' : (r.log || '보낼 브리핑이 없습니다')); else if ('on' in o) famToast(o.on ? '뉴스 브리핑을 ' + r.room + '에 공유합니다' : '자동 공유를 껐습니다'); }
     catch (e) { famToast('설정 실패: ' + e.message); }
 }
 (function () {
