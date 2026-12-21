@@ -68,13 +68,33 @@ public class NewsRelay {
     static final String PROMPT = "아래는 오늘 주요신문 헤드라인 모음이다. 투자 참고용 아침 브리핑으로 다시 정리하라.\n"
         + "- 정책(정부·한은·금융당국·세제·규제)과 국내 경제·금융시장·산업/기업·부동산 위주. 사회면 사건·사고·정치 공방은 뺀다. 해외 기사는 국내 시장·업종에 영향 있는 것만.\n"
         + "- 형식(카카오톡용 평문, 마크다운·굵게 금지):\n📊 투자 참고 브리핑\n\n[정책]\n• 핵심 한 줄 → 시장·업종 시사점\n[시장·금융]\n…\n[산업·기업]\n…\n[부동산]\n…\n[해외 변수]\n…\n\n오늘 볼 것: 원문에 나온 발표·일정만 1~3개\n"
+        + "- '기사 목록'이 있으면 • 줄마다 끝에 근거 기사 번호를 (#번호) 하나 붙인다. 목록에 맞는 기사가 없으면 생략. 받은 헤드라인과 기사 목록이 같은 내용이면 하나로 합친다.\n"
         + "- 섹션별 2~4개, 해당 없으면 섹션 생략. 원문에 없는 수치·사실·전망을 지어내지 말 것. 매수·매도 권유 표현 금지.\n- 전체 1,600자 이내.";
     /** 날씨 + (AI 투자 요약, 실패하면 경제 섹션만 골라 줄인 원문) */
-    static String compose(Context c, String body) {
+    /** received: 카톡으로 받은 헤드라인(없으면 ""). 경제 뉴스 기사 목록을 같이 넣어 요약하고 • 줄마다 기사 링크를 붙임. 재료가 없으면 null */
+    static String compose(Context c, String received) {
+        received = received == null ? "" : received.trim();
+        java.util.List<String[]> items = rssItems();
+        if (received.length() < 100 && items.isEmpty()) return null;
+        StringBuilder in = new StringBuilder();
+        if (!received.isEmpty()) in.append("[받은 헤드라인]\n").append(received).append("\n\n");
+        if (!items.isEmpty()) { in.append("[기사 목록]\n"); for (int i = 0; i < items.size(); i++) in.append('#').append(i + 1).append(' ').append(items.get(i)[0]).append('\n'); }
         String sum = null;
-        try { sum = ai(c, body); } catch (Exception e) { log(c, "AI 요약 실패 → 경제 섹션만 보냄: " + e.getMessage()); }
-        if (sum == null || sum.trim().length() < 80) sum = shorten(econOnly(body), 3000 - 120);
-        else if (sum.length() > 2880) sum = shorten(sum, 2880);
+        try { sum = ai(c, in.toString()); } catch (Exception e) { log(c, "AI 요약 실패 → 원문 줄여 보냄: " + e.getMessage()); }
+        if (sum != null && sum.trim().length() >= 80) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\s*\\(#(\\d+)\\)").matcher(sum); StringBuffer sb = new StringBuffer();
+            while (m.find()) {
+                int k = Integer.parseInt(m.group(1)) - 1; String link = k >= 0 && k < items.size() ? items.get(k)[1] : "";
+                m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(link.isEmpty() ? "" : "\n   " + link));
+            }
+            m.appendTail(sb); sum = sb.toString();
+            if (sum.length() > 2880) sum = shorten(sum, 2880);
+        } else if (!received.isEmpty()) sum = shorten(econOnly(received), 3000 - 120);
+        else {   // AI 실패 + 받은 글 없음: 기사 제목과 링크 그대로
+            StringBuilder o = new StringBuilder("📊 오늘 경제 뉴스\n");
+            for (String[] it : items) { String add = "☞" + it[0] + (it[1].isEmpty() ? "" : "\n   " + it[1]) + "\n"; if (o.length() + add.length() > 2880) break; o.append(add); }
+            sum = o.toString();
+        }
         return weather() + "\n\n" + sum.trim();
     }
     /** 《경 제》《금 융》《기 업》《부 동 산》 같은 투자 관련 섹션만 남김 (머리말 줄은 유지) */
@@ -180,40 +200,45 @@ public class NewsRelay {
         if (today().equals(sp.getString("sentDay", ""))) return;
         sp.edit().putString("madeDay", today()).apply();
         String raw = today().equals(sp.getString("rawDay", "")) ? sp.getString("raw", "") : "";
-        String src = raw.isEmpty() ? "RSS" : "받은 헤드라인";
-        if (raw.isEmpty()) raw = rss();
-        if (raw.trim().length() < 100) { log(c, "뉴스를 못 가져옴(인터넷 확인)"); return; }
+        String src = raw.isEmpty() ? "경제 뉴스" : "받은 헤드라인+경제 뉴스";
         String msg = compose(c, raw);
+        if (msg == null) { log(c, "뉴스를 못 가져옴(인터넷 확인)"); return; }
         sp.edit().putString("pend", msg).putString("pendDay", today()).apply();
         if (!trySend(c, "08:00 " + src)) showNote(c, msg);
     }
     /** 경제 뉴스 제목 모음 (구글 뉴스 경제, 매경 헤드라인, 비즈니스포스트 금융·시장과머니) */
     static final String[] FEEDS = {
-        "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=ko&gl=KR&ceid=KR:ko",
         "https://www.mk.co.kr/rss/30000001/",
         "https://www.businesspost.co.kr/rss/Article_4.xml",
-        "https://www.businesspost.co.kr/rss/Article_5.xml"
+        "https://www.businesspost.co.kr/rss/Article_5.xml",
+        "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=ko&gl=KR&ceid=KR:ko"
     };
-    static String rss() {
-        StringBuilder o = new StringBuilder("★★" + new SimpleDateFormat("M월 d일", Locale.KOREA).format(new Date()) + " 경제 뉴스 제목 모음★★\n");
-        java.util.Set<String> seen = new java.util.HashSet<>();
+    /** {제목, 링크}. 링크는 짧은 것만 (구글 뉴스 링크는 너무 길어 뺌). 매경·비즈니스포스트 먼저 */
+    static java.util.List<String[]> rssItems() {
+        java.util.List<String[]> out = new java.util.ArrayList<>(); java.util.Set<String> seen = new java.util.HashSet<>();
         for (String u : FEEDS) {
             try {
                 java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
                 h.setConnectTimeout(8000); h.setReadTimeout(10000); h.setRequestProperty("User-Agent", "Mozilla/5.0");
                 java.io.InputStream in = h.getInputStream(); java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[8192]; int n;
                 while ((n = in.read(buf)) > 0 && bo.size() < 600000) bo.write(buf, 0, n); in.close();
-                java.util.regex.Matcher m = java.util.regex.Pattern.compile("<item>[\\s\\S]*?<title>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</title>").matcher(bo.toString("UTF-8"));
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("<item[\\s>][\\s\\S]*?</item>").matcher(bo.toString("UTF-8"));
                 int k = 0;
-                while (m.find() && k < 25) {
-                    String t = m.group(1).replace("&quot;", "\"").replace("&amp;", "&").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replaceAll("\\s+", " ").trim();
+                while (m.find() && k < 20) {
+                    String it = m.group();
+                    String t = tag(it, "title").replaceAll("\\s+", " ").trim(), link = tag(it, "link").trim();
                     t = t.replaceAll("\\s+-\\s+[^-]{1,20}$", "");   // 구글 뉴스 끝의 " - 언론사"
+                    if (link.length() > 120 || !link.startsWith("http")) link = "";
                     String key = t.replaceAll("\\s", ""); if (t.length() < 8 || !seen.add(key)) continue;
-                    o.append("☞").append(t).append('\n'); k++;
+                    out.add(new String[]{ t, link }); k++;
                 }
             } catch (Exception ignored) { }
         }
-        return seen.isEmpty() ? "" : o.toString();
+        return out;
+    }
+    static String tag(String x, String name) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("<" + name + "[^>]*>(?:\\s*<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>\\s*)?</" + name + ">").matcher(x);
+        return m.find() ? m.group(1).replace("&quot;", "\"").replace("&amp;", "&").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">") : "";
     }
     // ── 답장 칸이 없을 때: 알림 → 카톡 공유창 ──
     static final int NOTE_ID = 8801;

@@ -701,9 +701,10 @@ public class SeolyeonNativePlugin extends Plugin {
         if (paste != null && paste.trim().length() > 0) {   // 붙여 넣은 뉴스로 지금 시험 발송 (날씨 붙이고 3,000자 안으로)
             final android.content.Context ctx = getContext(); final String body = paste.trim();
             new Thread(() -> {
-                NewsRelay.p(ctx).edit().putString("pend", NewsRelay.compose(ctx, body))
+                String made = NewsRelay.compose(ctx, body);
+                NewsRelay.p(ctx).edit().putString("pend", made == null ? "" : made)
                         .putString("pendDay", NewsRelay.today()).putInt("lastLen", body.length()).putBoolean("cut", false).remove("sentDay").apply();
-                if (!NewsRelay.trySend(ctx, "시험 발송")) NewsRelay.showNote(ctx, NewsRelay.p(ctx).getString("pend", ""));
+                if (made != null && !NewsRelay.trySend(ctx, "시험 발송")) NewsRelay.showNote(ctx, made);
                 android.content.SharedPreferences sp = NewsRelay.p(ctx);
                 JSObject r = new JSObject(); r.put("on", NewsRelay.on(ctx)); r.put("room", NewsRelay.room(ctx)); r.put("log", sp.getString("log", ""));
                 r.put("lastLen", sp.getInt("lastLen", 0)); r.put("pend", !sp.getString("pend", "").isEmpty()); r.put("sentDay", sp.getString("sentDay", ""));
@@ -717,10 +718,11 @@ public class SeolyeonNativePlugin extends Plugin {
             new Thread(() -> {
                 NewsRelay.p(ctx).edit().remove("sentDay").remove("pend").remove("madeDay").apply();
                 String raw = NewsRelay.today().equals(NewsRelay.p(ctx).getString("rawDay", "")) ? NewsRelay.p(ctx).getString("raw", "") : "";
-                if (raw.isEmpty()) raw = NewsRelay.rss();
                 String msg = NewsRelay.compose(ctx, raw);
+                if (msg == null) msg = "";
                 NewsRelay.p(ctx).edit().putString("pend", msg).putString("pendDay", NewsRelay.today()).apply();
-                if (!NewsRelay.trySend(ctx, "시험 발송")) NewsRelay.showNote(ctx, msg);
+                if (msg.isEmpty()) NewsRelay.log(ctx, "뉴스를 못 가져옴(인터넷 확인)");
+                else if (!NewsRelay.trySend(ctx, "시험 발송")) NewsRelay.showNote(ctx, msg);
                 android.content.SharedPreferences sp = NewsRelay.p(ctx);
                 JSObject r = new JSObject(); r.put("on", NewsRelay.on(ctx)); r.put("room", NewsRelay.room(ctx)); r.put("log", sp.getString("log", ""));
                 r.put("lastLen", sp.getInt("lastLen", 0)); r.put("pend", !sp.getString("pend", "").isEmpty()); r.put("sentDay", sp.getString("sentDay", ""));
