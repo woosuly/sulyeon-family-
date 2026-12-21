@@ -13,7 +13,7 @@ import java.util.Locale;
  * 뉴스 브리핑 (정우설 폰) — 평일 08:00, 그 방 대화와 상관없이
  *   1) 08:00 알람: 주말·공휴일이면 쉼
  *   2) 재료: 오늘 아침 카톡으로 받은 '주요신문 헤드라인' 글이 있으면 그것, 없으면 경제 뉴스 RSS(구글 뉴스 경제·매경 헤드라인·비즈니스포스트 금융/시장) 제목
- *   3) AI로 투자 참고 요약 + 청주 날씨
+ *   3) AI로 투자 참고 요약 + 기흥·천안·청주 날씨
  *   4) 보낼 방(SDI 전우회) 알림의 답장 칸이 살아 있으면 자동 전송
  *      없으면 "브리핑 준비됨" 알림 → 누르면 요약이 채워진 카톡 공유창 (방 고르고 전송)
  *      그 뒤 21시 전에 그 방에 카톡이 오면 자동 전송하고 알림을 지움
@@ -21,7 +21,6 @@ import java.util.Locale;
  */
 public class NewsRelay {
     static final String PREF = "news_relay", KAKAO = "com.kakao.talk";
-    static final double LAT = 36.6424, LON = 127.4890;   // 청주
 
     static SharedPreferences p(Context c) { return c.getSharedPreferences(PREF, Context.MODE_PRIVATE); }
     static boolean on(Context c) { return p(c).getBoolean("on", false); }
@@ -293,22 +292,30 @@ public class NewsRelay {
     }
 
     /** "🌤 12/21(월) 청주 날씨 · 맑음 · 지금 -3° · 최저 -8° / 최고 2° · 비 올 확률 10%" */
+    /** 기흥·천안·청주 날씨 (한 줄씩) */
+    static final String[] CITY = { "기흥", "천안", "청주" };
+    static final double[][] CITY_LL = { { 37.2753, 127.1159 }, { 36.8151, 127.1139 }, { 36.6424, 127.4890 } };
     static String weather() {
         String day = new SimpleDateFormat("M/d(E)", Locale.KOREA).format(new Date());
-        try {
-            java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL("https://api.open-meteo.com/v1/forecast?latitude=" + LAT + "&longitude=" + LON
-                    + "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&forecast_days=1&timezone=Asia%2FSeoul").openConnection();
-            h.setConnectTimeout(8000); h.setReadTimeout(8000);
-            java.io.InputStream in = h.getInputStream(); java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[4096]; int n;
-            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n); in.close();
-            JSONObject j = new JSONObject(bo.toString("UTF-8")), cur = j.getJSONObject("current"), d = j.getJSONObject("daily");
-            int code = d.getJSONArray("weather_code").optInt(0, cur.optInt("weather_code", 0));
-            long tmax = Math.round(d.getJSONArray("temperature_2m_max").getDouble(0)), tmin = Math.round(d.getJSONArray("temperature_2m_min").getDouble(0)), now = Math.round(cur.getDouble("temperature_2m"));
-            int pop = d.getJSONArray("precipitation_probability_max").optInt(0, -1);
-            return icon(code) + " " + day + " 청주 날씨 · " + GlanceWidget.wxDesc(code) + " · 지금 " + now + "° · 최저 " + tmin + "° / 최고 " + tmax + "°" + (pop >= 0 ? " · 비·눈 올 확률 " + pop + "%" : "");
-        } catch (Exception e) {
-            return "🌤 " + day + " 청주 날씨는 지금 불러오지 못했습니다";
+        StringBuilder o = new StringBuilder("🌤 " + day + " 날씨");
+        int ok = 0;
+        for (int i = 0; i < CITY.length; i++) {
+            try {
+                java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL("https://api.open-meteo.com/v1/forecast?latitude=" + CITY_LL[i][0] + "&longitude=" + CITY_LL[i][1]
+                        + "&current=temperature_2m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&forecast_days=1&timezone=Asia%2FSeoul").openConnection();
+                h.setConnectTimeout(8000); h.setReadTimeout(8000);
+                java.io.InputStream in = h.getInputStream(); java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[4096]; int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n); in.close();
+                JSONObject j = new JSONObject(bo.toString("UTF-8")), cur = j.getJSONObject("current"), d = j.getJSONObject("daily");
+                int code = d.getJSONArray("weather_code").optInt(0, 0);
+                long tmax = Math.round(d.getJSONArray("temperature_2m_max").getDouble(0)), tmin = Math.round(d.getJSONArray("temperature_2m_min").getDouble(0)), now = Math.round(cur.getDouble("temperature_2m"));
+                int pop = d.getJSONArray("precipitation_probability_max").optInt(0, -1);
+                o.append("\n").append(icon(code)).append(" ").append(CITY[i]).append(" ").append(GlanceWidget.wxDesc(code)).append(" · 지금 ").append(now).append("° · ")
+                 .append(tmin).append("° / ").append(tmax).append("°").append(pop >= 20 ? " · 비·눈 " + pop + "%" : "");
+                ok++;
+            } catch (Exception e) { o.append("\n· ").append(CITY[i]).append(" 날씨 못 불러옴"); }
         }
+        return ok == 0 ? "🌤 " + day + " 날씨는 지금 불러오지 못했습니다" : o.toString();
     }
     static String icon(int c) { return c <= 0 ? "☀️" : c <= 2 ? "🌤" : c == 3 ? "☁️" : c <= 48 ? "🌫" : c <= 67 ? "🌧" : c <= 77 ? "❄️" : c <= 82 ? "🌦" : c <= 86 ? "❄️" : "⛈"; }
 }

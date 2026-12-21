@@ -68,11 +68,11 @@ function kkSetHtml() {
     return `<label class="fs-tog"><div><b>"읽어드릴까요?" 묻기</b><small>받는 카톡방 · 연락처에 있는 사람의 문자</small></div><input type="checkbox" id="kk-on" onchange="kkN().kakaoAsk({on:this.checked});famToast(this.checked?'읽어드릴지 묻습니다':'묻지 않습니다')"></label>
         <label class="fs-tog sub"><div><b>차·이어폰(블루투스) 연결됐을 때만</b></div><input type="checkbox" id="kk-bt" onchange="kkN().kakaoAsk({btOnly:this.checked})"></label>${nrSetHtml()}`;
 }
-// 뉴스 브리핑 자동 공유: 카톡으로 매일 오는 '주요신문 헤드라인'에 청주 날씨를 붙여 지정 방으로 (NewsRelay.java)
+// 뉴스 브리핑 자동 공유: 카톡으로 매일 오는 '주요신문 헤드라인'에 기흥·천안·청주 날씨를 붙여 지정 방으로 (NewsRelay.java)
 function nrSetHtml() {
     const N = kkN(); if (!N || !N.newsRelay) return '';
     setTimeout(nrLoad, 60);
-    return `<label class="fs-tog"><div><b>뉴스 브리핑 자동 공유</b><small>평일 아침 8시(공휴일 제외) 투자 참고 요약(정책·국내 경제 위주)+청주 날씨를 보냄 · 재료는 아침에 받은 '주요신문 헤드라인', 없으면 경제 뉴스</small></div><input type="checkbox" id="nr-on" onchange="nrSave({on:this.checked})"></label>
+    return `<label class="fs-tog"><div><b>뉴스 브리핑 자동 공유</b><small>평일 아침 8시(공휴일 제외) 투자 참고 요약(정책·국내 경제 위주)+기흥·천안·청주 날씨를 보냄 · 재료는 아침에 받은 '주요신문 헤드라인', 없으면 경제 뉴스</small></div><input type="checkbox" id="nr-on" onchange="nrSave({on:this.checked})"></label>
         <div class="fs-row sub"><div><b>보낼 방</b><small id="nr-log">불러오는 중…</small></div><input id="nr-room" class="fam-in" style="max-width:140px" onchange="nrSave({room:this.value})"></div>
         <div class="fs-row sub" id="nr-rooms" style="flex-wrap:wrap;gap:4px"></div>
         <div class="fs-row sub"><div><small>그 방 답장 칸이 살아 있으면 자동 전송 · 없으면 '브리핑 준비됨' 알림 → 누르면 카톡이 열리고 방만 골라 전송 (그 뒤 21시 전 그 방에 카톡이 오면 자동 전송)</small></div><button class="fam-btn" onclick="nrMake()">지금 만들어 보내기</button></div>
@@ -115,13 +115,19 @@ function nrShorten(t, max) {
 }
 const NR_DESC = c => c <= 0 ? '맑음' : c <= 2 ? '구름 조금' : c === 3 ? '흐림' : c <= 48 ? '안개' : c <= 67 ? '비' : c <= 77 ? '눈' : c <= 82 ? '소나기' : c <= 86 ? '눈' : '뇌우';
 const NR_ICON = c => c <= 0 ? '☀️' : c <= 2 ? '🌤' : c === 3 ? '☁️' : c <= 48 ? '🌫' : c <= 67 ? '🌧' : c <= 77 ? '❄️' : c <= 82 ? '🌦' : c <= 86 ? '❄️' : '⛈';
+// 기흥·천안·청주 날씨 (앱 NewsRelay.weather와 같은 모양)
+const NR_CITY = [['기흥', 37.2753, 127.1159], ['천안', 36.8151, 127.1139], ['청주', 36.6424, 127.489]];
 async function nrWeather() {
     const d = new Date(), day = `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]})`;
-    try {
-        const j = await (await fetch('https://api.open-meteo.com/v1/forecast?latitude=36.6424&longitude=127.489&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&forecast_days=1&timezone=Asia%2FSeoul')).json();
-        const c = j.daily.weather_code[0], pop = j.daily.precipitation_probability_max[0];
-        return `${NR_ICON(c)} ${day} 청주 날씨 · ${NR_DESC(c)} · 지금 ${Math.round(j.current.temperature_2m)}° · 최저 ${Math.round(j.daily.temperature_2m_min[0])}° / 최고 ${Math.round(j.daily.temperature_2m_max[0])}°` + (pop != null ? ` · 비·눈 올 확률 ${pop}%` : '');
-    } catch (e) { return `🌤 ${day} 청주 날씨는 지금 불러오지 못했습니다`; }
+    const rows = await Promise.all(NR_CITY.map(async ([n, la, lo]) => {
+        try {
+            const j = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&current=temperature_2m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&forecast_days=1&timezone=Asia%2FSeoul`)).json();
+            const c = j.daily.weather_code[0], pop = j.daily.precipitation_probability_max[0];
+            return `${NR_ICON(c)} ${n} ${NR_DESC(c)} · 지금 ${Math.round(j.current.temperature_2m)}° · ${Math.round(j.daily.temperature_2m_min[0])}° / ${Math.round(j.daily.temperature_2m_max[0])}°` + (pop >= 20 ? ` · 비·눈 ${pop}%` : '');
+        } catch (e) { return null; }
+    }));
+    const ok = rows.filter(Boolean);
+    return ok.length ? `🌤 ${day} 날씨\n` + ok.join('\n') : `🌤 ${day} 날씨는 지금 불러오지 못했습니다`;
 }
 const NR_PROMPT = `아래는 오늘 아침 뉴스 재료다. 투자 참고용 아침 브리핑으로 정리하라.
 - 정책(정부·한은·금융당국·세제·규제)과 국내 경제·금융시장·산업/기업·부동산 위주. 사회면 사건·사고·정치 공방은 뺀다. 해외는 국내 시장·업종에 영향 있는 것만.
