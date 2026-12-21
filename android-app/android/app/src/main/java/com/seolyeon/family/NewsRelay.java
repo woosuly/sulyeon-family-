@@ -11,7 +11,7 @@ import java.util.Locale;
 
 /**
  * 뉴스 브리핑 자동 공유 (정우설 폰)
- *   카톡으로 매일 오는 "★★12월 21일 주요신문 헤드라인★★" 같은 글을 받으면
+ *   카톡으로 매일 오는 "★★12월 21일 주요신문 헤드라인★★" 같은 글을 받으면 (그 방 멤버가 올린 것 포함)
  *   맨 위에 청주 날씨를 붙여 지정한 카톡방(기본: SDI 전우회)에 바로 보냄.
  *   카톡은 단톡방에 보내는 공식 통로가 없어서, 그 방 알림의 '답장' 칸으로 보냄
  *   → 그 방 답장 칸이 없으면(24시간 안에 그 방 알림이 없었으면) 기다렸다가 그 방에 새 알림이 오면 그때 보냄 (그날 21시까지).
@@ -49,7 +49,7 @@ public class NewsRelay {
         String target = room(c);
         SharedPreferences sp = p(c);
         // 1) 뉴스가 왔으면: 날씨 붙여 보낼 준비
-        if (looksNews(text) && !sameRoom(target, fromRoom)) {
+        if (looksNews(text)) {   // 다른 방에서 오든, 그 방(SDI 전우회)에서 누가 올리든 반응 — 같은 방이면 그 글에 바로 이어서 보냄
             if (today().equals(sp.getString("sentDay", ""))) return;   // 오늘 이미 보냄 (카톡이 같은 알림을 다시 올릴 때 포함)
             if (offDay(c)) { if (!today().equals(sp.getString("offLog", ""))) { sp.edit().putString("offLog", today()).apply(); log(c, "뉴스 받음 · 주말·공휴일이라 안 보냄"); } return; }
             final String body = text.trim();
