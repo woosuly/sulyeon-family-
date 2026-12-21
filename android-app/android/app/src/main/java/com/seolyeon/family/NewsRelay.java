@@ -65,34 +65,29 @@ public class NewsRelay {
     }
 
     // ── 투자 참고 요약 (정책·국내 경제/금융/부동산/산업 위주, 사회 사건·사고 제외) ──
-    static final String PROMPT = "아래는 오늘 주요신문 헤드라인 모음이다. 투자 참고용 아침 브리핑으로 다시 정리하라.\n"
-        + "- 정책(정부·한은·금융당국·세제·규제)과 국내 경제·금융시장·산업/기업·부동산 위주. 사회면 사건·사고·정치 공방은 뺀다. 해외 기사는 국내 시장·업종에 영향 있는 것만.\n"
-        + "- 형식(카카오톡용 평문, 마크다운·굵게 금지):\n📊 투자 참고 브리핑\n\n[정책]\n• 핵심 한 줄 → 시장·업종 시사점\n[시장·금융]\n…\n[산업·기업]\n…\n[부동산]\n…\n[해외 변수]\n…\n\n오늘 볼 것: 원문에 나온 발표·일정만 1~3개\n"
-        + "- '기사 목록'이 있으면 • 줄마다 끝에 근거 기사 번호를 (#번호) 하나 붙인다. 목록에 맞는 기사가 없으면 생략. 받은 헤드라인과 기사 목록이 같은 내용이면 하나로 합친다.\n"
-        + "- 섹션별 2~4개, 해당 없으면 섹션 생략. 원문에 없는 수치·사실·전망을 지어내지 말 것. 매수·매도 권유 표현 금지.\n- 전체 1,600자 이내.";
+    static final String PROMPT = "아래는 오늘 아침 뉴스 재료다(받은 헤드라인, 기사 제목·요약). 투자 참고용 아침 브리핑으로 정리하라.\n"
+        + "- 정책(정부·한은·금융당국·세제·규제)과 국내 경제·금융시장·산업/기업·부동산 위주. 사회면 사건·사고·정치 공방은 뺀다. 해외는 국내 시장·업종에 영향 있는 것만.\n"
+        + "- 기사 수는 줄이고 내용을 담는다: 가장 중요한 5~7개만 골라, 각 2~3줄로 '무슨 일인지(재료에 나온 수치·주체 포함) → 시장·업종에 주는 의미'를 쓴다.\n"
+        + "- 형식(카카오톡용 평문, 마크다운·굵게·링크 금지):\n📊 투자 참고 브리핑\n\n1) 제목 한 줄\n   내용 2~3줄\n\n2) …\n\n오늘 볼 것: 재료에 나온 발표·일정만 1~3개\n"
+        + "- 재료에 없는 수치·사실·전망을 지어내지 말 것. 매수·매도 권유 표현 금지.\n- 전체 1,500자 이내.";
     /** 날씨 + (AI 투자 요약, 실패하면 경제 섹션만 골라 줄인 원문) */
-    /** received: 카톡으로 받은 헤드라인(없으면 ""). 경제 뉴스 기사 목록을 같이 넣어 요약하고 • 줄마다 기사 링크를 붙임. 재료가 없으면 null */
+    /** received: 카톡으로 받은 헤드라인(없으면 ""). 경제 뉴스 기사 제목·요약을 같이 넣어 5~7건으로 내용 있게 요약 (링크 없음). 재료가 없으면 null */
     static String compose(Context c, String received) {
         received = received == null ? "" : received.trim();
         java.util.List<String[]> items = rssItems();
         if (received.length() < 100 && items.isEmpty()) return null;
         StringBuilder in = new StringBuilder();
         if (!received.isEmpty()) in.append("[받은 헤드라인]\n").append(received).append("\n\n");
-        if (!items.isEmpty()) { in.append("[기사 목록]\n"); for (int i = 0; i < items.size(); i++) in.append('#').append(i + 1).append(' ').append(items.get(i)[0]).append('\n'); }
+        if (!items.isEmpty()) { in.append("[기사 목록]\n"); for (String[] it : items) in.append("- ").append(it[0]).append(it[2].isEmpty() ? "" : " :: " + it[2]).append('\n'); }
         String sum = null;
         try { sum = ai(c, in.toString()); } catch (Exception e) { log(c, "AI 요약 실패 → 원문 줄여 보냄: " + e.getMessage()); }
         if (sum != null && sum.trim().length() >= 80) {
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\s*\\(#(\\d+)\\)").matcher(sum); StringBuffer sb = new StringBuffer();
-            while (m.find()) {
-                int k = Integer.parseInt(m.group(1)) - 1; String link = k >= 0 && k < items.size() ? items.get(k)[1] : "";
-                m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(link.isEmpty() ? "" : " " + shortUrl(link)));   // 줄 끝에 짧은 링크
-            }
-            m.appendTail(sb); sum = sb.toString();
+            sum = sum.replaceAll("\\s*\\(#\\d+\\)", "");
             if (sum.length() > 2880) sum = shorten(sum, 2880);
         } else if (!received.isEmpty()) sum = shorten(econOnly(received), 3000 - 120);
-        else {   // AI 실패 + 받은 글 없음: 기사 제목과 링크 그대로
+        else {   // AI 실패 + 받은 글 없음: 기사 제목 그대로
             StringBuilder o = new StringBuilder("📊 오늘 경제 뉴스\n");
-            for (String[] it : items) { String add = "☞" + it[0] + (it[1].isEmpty() ? "" : " " + shortUrl(it[1])) + "\n"; if (o.length() + add.length() > 2880) break; o.append(add); }
+            for (String[] it : items) { String add = "☞" + it[0] + "\n"; if (o.length() + add.length() > 2880) break; o.append(add); }
             sum = o.toString();
         }
         return weather() + "\n\n" + sum.trim();
@@ -221,7 +216,7 @@ public class NewsRelay {
         "https://www.businesspost.co.kr/rss/Article_5.xml",
         "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=ko&gl=KR&ceid=KR:ko"
     };
-    /** {제목, 링크}. 링크는 짧은 것만 (구글 뉴스 링크는 너무 길어 뺌). 매경·비즈니스포스트 먼저 */
+    /** {제목, 링크, 요약}. 링크는 짧은 것만 (구글 뉴스 링크는 너무 길어 뺌). 매경·비즈니스포스트 먼저 */
     static java.util.List<String[]> rssItems() {
         java.util.List<String[]> out = new java.util.ArrayList<>(); java.util.Set<String> seen = new java.util.HashSet<>();
         for (String u : FEEDS) {
@@ -235,10 +230,12 @@ public class NewsRelay {
                 while (m.find() && k < 20) {
                     String it = m.group();
                     String t = tag(it, "title").replaceAll("\\s+", " ").trim(), link = tag(it, "link").trim();
+                    String desc = tag(it, "description").replaceAll("<[^>]+>", " ").replaceAll("&nbsp;", " ").replaceAll("\\s+", " ").trim();
+                    if (desc.length() > 220) desc = desc.substring(0, 220);
                     t = t.replaceAll("\\s+-\\s+[^-]{1,20}$", "");   // 구글 뉴스 끝의 " - 언론사"
                     if (link.length() > 120 || !link.startsWith("http")) link = "";
                     String key = t.replaceAll("\\s", ""); if (t.length() < 8 || !seen.add(key)) continue;
-                    out.add(new String[]{ t, link }); k++;
+                    out.add(new String[]{ t, link, desc.startsWith(t) ? "" : desc }); k++;
                 }
             } catch (Exception ignored) { }
         }
