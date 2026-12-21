@@ -85,14 +85,14 @@ public class NewsRelay {
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\s*\\(#(\\d+)\\)").matcher(sum); StringBuffer sb = new StringBuffer();
             while (m.find()) {
                 int k = Integer.parseInt(m.group(1)) - 1; String link = k >= 0 && k < items.size() ? items.get(k)[1] : "";
-                m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(link.isEmpty() ? "" : "\n   " + link));
+                m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(link.isEmpty() ? "" : " " + shortUrl(link)));   // 줄 끝에 짧은 링크
             }
             m.appendTail(sb); sum = sb.toString();
             if (sum.length() > 2880) sum = shorten(sum, 2880);
         } else if (!received.isEmpty()) sum = shorten(econOnly(received), 3000 - 120);
         else {   // AI 실패 + 받은 글 없음: 기사 제목과 링크 그대로
             StringBuilder o = new StringBuilder("📊 오늘 경제 뉴스\n");
-            for (String[] it : items) { String add = "☞" + it[0] + (it[1].isEmpty() ? "" : "\n   " + it[1]) + "\n"; if (o.length() + add.length() > 2880) break; o.append(add); }
+            for (String[] it : items) { String add = "☞" + it[0] + (it[1].isEmpty() ? "" : " " + shortUrl(it[1])) + "\n"; if (o.length() + add.length() > 2880) break; o.append(add); }
             sum = o.toString();
         }
         return weather() + "\n\n" + sum.trim();
@@ -235,6 +235,17 @@ public class NewsRelay {
             } catch (Exception ignored) { }
         }
         return out;
+    }
+    /** 카톡 글은 글자에 링크를 숨길 수 없어 주소를 짧게 (is.gd, 실패하면 원래 주소) */
+    static String shortUrl(String u) {
+        try {
+            java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL("https://is.gd/create.php?format=simple&url=" + java.net.URLEncoder.encode(u, "UTF-8")).openConnection();
+            h.setConnectTimeout(5000); h.setReadTimeout(5000);
+            if (h.getResponseCode() != 200) return u;
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(h.getInputStream(), "UTF-8"));
+            String s = r.readLine(); r.close();
+            return s != null && s.trim().startsWith("https://is.gd/") ? s.trim() : u;
+        } catch (Exception e) { return u; }
     }
     static String tag(String x, String name) {
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("<" + name + "[^>]*>(?:\\s*<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>\\s*)?</" + name + ">").matcher(x);
