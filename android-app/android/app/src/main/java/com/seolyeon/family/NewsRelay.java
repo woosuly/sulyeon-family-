@@ -10,14 +10,14 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * 뉴스 브리핑 자동 공유 (정우설 폰)
- *   카톡으로 매일 오는 "★★12월 21일 주요신문 헤드라인★★" 같은 글을 받으면
- *   맨 위에 청주 날씨를 붙여 지정한 카톡방(기본: SDI 전우회)에 바로 보냄.
- *   카톡은 단톡방에 보내는 공식 통로가 없어서, 그 방 알림의 '답장' 칸으로 보냄
- *   → 그 방 답장 칸이 없으면(24시간 안에 그 방 알림이 없었으면) 기다렸다가 그 방에 새 알림이 오면 그때 보냄 (그날 21시까지).
- *   보내는 시각은 아침 08:00 기준: 그 전에 받으면 08:00에 보내고, 08:00 이후에 받으면 바로 보냄.
- *   주말·공휴일(앱이 넘겨 준 공휴일 목록)엔 보내지 않음.
- *   하루 한 번만 보냄. 처리 기록은 설정 화면에서 확인.
+ * 뉴스 브리핑 (정우설 폰) — 평일 08:00, 그 방 대화와 상관없이
+ *   1) 08:00 알람: 주말·공휴일이면 쉼
+ *   2) 재료: 오늘 아침 카톡으로 받은 '주요신문 헤드라인' 글이 있으면 그것, 없으면 경제 뉴스 RSS(구글 뉴스 경제·매경 헤드라인·비즈니스포스트 금융/시장) 제목
+ *   3) AI로 투자 참고 요약 + 청주 날씨
+ *   4) 보낼 방(SDI 전우회) 알림의 답장 칸이 살아 있으면 자동 전송
+ *      없으면 "브리핑 준비됨" 알림 → 누르면 요약이 채워진 카톡 공유창 (방 고르고 전송)
+ *      그 뒤 21시 전에 그 방에 카톡이 오면 자동 전송하고 알림을 지움
+ *   하루 한 번. 처리 기록은 설정 화면에서 확인.
  */
 public class NewsRelay {
     static final String PREF = "news_relay", KAKAO = "com.kakao.talk";
@@ -48,25 +48,19 @@ public class NewsRelay {
         if (!on(c)) return;
         String target = room(c);
         SharedPreferences sp = p(c);
-        // 1) 뉴스가 왔으면: 날씨 붙여 보낼 준비
+        ensure(c);
+        // 1) 뉴스 글을 받으면 오늘 재료로 저장만 (보내는 건 08:00)
         if (looksNews(text) && !sameRoom(target, fromRoom)) {
-            if (today().equals(sp.getString("sentDay", ""))) return;   // 오늘 이미 보냄 (카톡이 같은 알림을 다시 올릴 때 포함)
-            if (offDay(c)) { if (!today().equals(sp.getString("offLog", ""))) { sp.edit().putString("offLog", today()).apply(); log(c, "뉴스 받음 · 주말·공휴일이라 안 보냄"); } return; }
-            final String body = text.trim();
-            new Thread(() -> {
-                String msg = compose(c, body);
-                sp.edit().putString("pend", msg).putString("pendDay", today()).putInt("lastLen", body.length())
-                        .putBoolean("cut", body.endsWith("…") || body.endsWith("...")).apply();
-                String got = "뉴스 " + body.length() + "자 받음(" + fromRoom + ")";
-                if (beforeSendTime()) { schedule(c); log(c, got + " → 08:00에 보냄"); }
-                else trySend(c, got);
-            }).start();
+            if (text.trim().length() > sp.getString("raw", "").length() || !today().equals(sp.getString("rawDay", "")))
+                sp.edit().putString("raw", text.trim()).putString("rawDay", today()).putInt("lastLen", text.trim().length()).apply();
+            if (!today().equals(sp.getString("rawLog", ""))) { sp.edit().putString("rawLog", today()).apply(); log(c, "헤드라인 " + text.trim().length() + "자 받음(" + fromRoom + ") → 08:00 요약에 사용"); }
+            if (!beforeSendTime() && !today().equals(sp.getString("sentDay", "")) && sp.getString("pend", "").isEmpty() && !today().equals(sp.getString("madeDay", ""))) new Thread(() -> fire(c)).start();   // 8시 지나서 왔고 오늘 아직 안 만들었으면
             return;
         }
         // 2) 보낼 방에 새 알림이 왔고, 오늘 못 보낸 게 있으면 지금 보냄 (21시까지)
         if (sameRoom(target, fromRoom) && today().equals(sp.getString("pendDay", "")) && !sp.getString("pend", "").isEmpty()
                 && !beforeSendTime() && Integer.parseInt(new SimpleDateFormat("H", Locale.KOREA).format(new Date())) < 21) {
-            new Thread(() -> { try { Thread.sleep(1500); } catch (InterruptedException ignored) { } trySend(c, "대기하던 브리핑"); }).start();
+            new Thread(() -> { try { Thread.sleep(1500); } catch (InterruptedException ignored) { } if (trySend(c, "대기하던 브리핑")) cancelNote(c); }).start();
         }
     }
 
@@ -162,6 +156,8 @@ public class NewsRelay {
     static void schedule(Context c) {
         java.util.Calendar t = java.util.Calendar.getInstance();
         t.set(java.util.Calendar.HOUR_OF_DAY, SEND_H); t.set(java.util.Calendar.MINUTE, 0); t.set(java.util.Calendar.SECOND, 0); t.set(java.util.Calendar.MILLISECOND, 0);
+        if (t.getTimeInMillis() <= System.currentTimeMillis()) t.add(java.util.Calendar.DAY_OF_MONTH, 1);   // 다음 날 8시 (주말·공휴일은 깨서 확인만 하고 다시 예약)
+        p(c).edit().putLong("next", t.getTimeInMillis()).apply();
         android.app.AlarmManager am = (android.app.AlarmManager) c.getSystemService(Context.ALARM_SERVICE); if (am == null) return;
         android.app.PendingIntent pi = android.app.PendingIntent.getBroadcast(c, 8800, new android.content.Intent(c, NewsRelayAlarm.class),
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
@@ -169,6 +165,73 @@ public class NewsRelay {
         if (exact) am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, t.getTimeInMillis(), pi);
         else am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, t.getTimeInMillis(), pi);
     }
+
+    /** 켜져 있으면 다음 08:00 알람이 걸려 있게 (재부팅·업데이트 뒤에도) */
+    static void ensure(Context c) {
+        if (!on(c)) return;
+        if (p(c).getLong("next", 0) > System.currentTimeMillis()) return;
+        schedule(c);
+    }
+    /** 08:00 실행: 만들고 → 보내 보고 → 안 되면 알림 */
+    static void fire(Context c) {
+        SharedPreferences sp = p(c);
+        if (!on(c)) return;
+        if (offDay(c)) { log(c, "주말·공휴일이라 쉼"); return; }
+        if (today().equals(sp.getString("sentDay", ""))) return;
+        sp.edit().putString("madeDay", today()).apply();
+        String raw = today().equals(sp.getString("rawDay", "")) ? sp.getString("raw", "") : "";
+        String src = raw.isEmpty() ? "RSS" : "받은 헤드라인";
+        if (raw.isEmpty()) raw = rss();
+        if (raw.trim().length() < 100) { log(c, "뉴스를 못 가져옴(인터넷 확인)"); return; }
+        String msg = compose(c, raw);
+        sp.edit().putString("pend", msg).putString("pendDay", today()).apply();
+        if (!trySend(c, "08:00 " + src)) showNote(c, msg);
+    }
+    /** 경제 뉴스 제목 모음 (구글 뉴스 경제, 매경 헤드라인, 비즈니스포스트 금융·시장과머니) */
+    static final String[] FEEDS = {
+        "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=ko&gl=KR&ceid=KR:ko",
+        "https://www.mk.co.kr/rss/30000001/",
+        "https://www.businesspost.co.kr/rss/Article_4.xml",
+        "https://www.businesspost.co.kr/rss/Article_5.xml"
+    };
+    static String rss() {
+        StringBuilder o = new StringBuilder("★★" + new SimpleDateFormat("M월 d일", Locale.KOREA).format(new Date()) + " 경제 뉴스 제목 모음★★\n");
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (String u : FEEDS) {
+            try {
+                java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
+                h.setConnectTimeout(8000); h.setReadTimeout(10000); h.setRequestProperty("User-Agent", "Mozilla/5.0");
+                java.io.InputStream in = h.getInputStream(); java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0 && bo.size() < 600000) bo.write(buf, 0, n); in.close();
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("<item>[\\s\\S]*?<title>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</title>").matcher(bo.toString("UTF-8"));
+                int k = 0;
+                while (m.find() && k < 25) {
+                    String t = m.group(1).replace("&quot;", "\"").replace("&amp;", "&").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replaceAll("\\s+", " ").trim();
+                    t = t.replaceAll("\\s+-\\s+[^-]{1,20}$", "");   // 구글 뉴스 끝의 " - 언론사"
+                    String key = t.replaceAll("\\s", ""); if (t.length() < 8 || !seen.add(key)) continue;
+                    o.append("☞").append(t).append('\n'); k++;
+                }
+            } catch (Exception ignored) { }
+        }
+        return seen.isEmpty() ? "" : o.toString();
+    }
+    // ── 답장 칸이 없을 때: 알림 → 카톡 공유창 ──
+    static final int NOTE_ID = 8801;
+    static void showNote(Context c, String msg) {
+        try {
+            Notify.createChannels(c);
+            android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, msg);
+            android.content.Intent kakao = new android.content.Intent(send).setPackage(KAKAO);
+            android.content.Intent go = c.getPackageManager().resolveActivity(kakao, 0) != null ? kakao : android.content.Intent.createChooser(send, "브리핑 보내기");
+            android.app.PendingIntent pi = android.app.PendingIntent.getActivity(c, 8801, go, android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+            android.app.Notification.Builder b = (android.os.Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(c, Notify.CH_FAMILY) : new android.app.Notification.Builder(c))
+                    .setSmallIcon(c.getApplicationInfo().icon).setContentTitle("📊 브리핑 준비됨 · 눌러서 " + room(c) + "에 보내기")
+                    .setContentText("카톡이 열리면 " + room(c) + "을 고르고 전송").setStyle(new android.app.Notification.BigTextStyle().bigText(msg.length() > 400 ? msg.substring(0, 400) + "…" : msg))
+                    .setContentIntent(pi).setAutoCancel(true);
+            ((android.app.NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).notify(NOTE_ID, b.build());
+        } catch (Exception e) { log(c, "알림 실패: " + e.getMessage()); }
+    }
+    static void cancelNote(Context c) { try { ((android.app.NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(NOTE_ID); } catch (Exception ignored) { } }
 
     static synchronized boolean trySend(Context c, String what) {
         SharedPreferences sp = p(c);

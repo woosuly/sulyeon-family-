@@ -72,10 +72,10 @@ function kkSetHtml() {
 function nrSetHtml() {
     const N = kkN(); if (!N || !N.newsRelay) return '';
     setTimeout(nrLoad, 60);
-    return `<label class="fs-tog"><div><b>뉴스 브리핑 자동 공유</b><small>카톡으로 오는 '주요신문 헤드라인'을 투자 참고용(정책·국내 경제 위주)으로 요약해 청주 날씨와 함께 보냄 · 평일 아침 8시 · 주말·공휴일 제외</small></div><input type="checkbox" id="nr-on" onchange="nrSave({on:this.checked})"></label>
+    return `<label class="fs-tog"><div><b>뉴스 브리핑 자동 공유</b><small>평일 아침 8시(공휴일 제외) 투자 참고 요약(정책·국내 경제 위주)+청주 날씨를 보냄 · 재료는 아침에 받은 '주요신문 헤드라인', 없으면 경제 뉴스</small></div><input type="checkbox" id="nr-on" onchange="nrSave({on:this.checked})"></label>
         <div class="fs-row sub"><div><b>보낼 방</b><small id="nr-log">불러오는 중…</small></div><input id="nr-room" class="fam-in" style="max-width:140px" onchange="nrSave({room:this.value})"></div>
         <div class="fs-row sub" id="nr-rooms" style="flex-wrap:wrap;gap:4px"></div>
-        <div class="fs-row sub"><div><small>그 방 알림이 하루 안에 한 번은 와 있어야 보낼 수 있음 · 없으면 8시 이후 그 방에 새 알림이 올 때 보냄(21시까지)</small></div><button class="fam-btn" onclick="nrSave({send:true})">지금 보내기</button></div>
+        <div class="fs-row sub"><div><small>그 방 답장 칸이 살아 있으면 자동 전송 · 없으면 '브리핑 준비됨' 알림 → 누르면 카톡이 열리고 방만 골라 전송 (그 뒤 21시 전 그 방에 카톡이 오면 자동 전송)</small></div><button class="fam-btn" onclick="nrMake()">지금 만들어 보내기</button></div>
         <div class="fs-row sub"><textarea id="nr-paste" class="fam-in" rows="2" placeholder="시험: 뉴스 글을 붙여 넣고 →" style="flex:1"></textarea><button class="fam-btn pri" onclick="nrPaste()">붙여 보내기</button></div>
         <div class="fs-row sub"><div><small>그 방에 새 카톡이 없어 못 보낼 때: 날씨 붙여 줄인 글로 카톡 공유창을 열어 방만 고르면 됨</small></div><button class="fam-btn" onclick="nrShare()">카톡으로 직접 공유</button></div>`;
 }
@@ -165,9 +165,12 @@ async function nrPaste() {
     if (t.length < 100) { famToast('뉴스 글을 붙여 넣어 주세요'); return; }
     famToast('요약해서 보내는 중… (최대 1분)'); const ai = nrAiCfg(); await nrSave(ai ? { text: t, ai } : { text: t }); if (el) el.value = '';
 }
+async function nrMake() {
+    famToast('뉴스 모아 요약하는 중… (최대 1분)'); const ai = nrAiCfg(); await nrSave(ai ? { make: true, ai } : { make: true });
+}
 async function nrSave(o) {
     const N = kkN(); if (!N || !N.newsRelay) return;
-    try { const r = await N.newsRelay(o); nrShow(r); if (o.text) famToast(r.pend ? '아직 못 보냄 — 그 방에 새 카톡이 오면 바로 보냅니다' : r.room + '에 보냈습니다'); else if (o.send) famToast(r.pend ? '아직 못 보냄 · 기록 확인' : (r.log || '보낼 브리핑이 없습니다')); else if ('on' in o) famToast(o.on ? '뉴스 브리핑을 ' + r.room + '에 공유합니다' : '자동 공유를 껐습니다'); }
+    try { const r = await N.newsRelay(o); nrShow(r); if (o.text || o.make) famToast(r.pend ? '답장 칸이 없어 알림으로 띄웠습니다 — 알림을 눌러 보내세요' : r.room + '에 보냈습니다'); else if (o.send) famToast(r.pend ? '아직 못 보냄 · 기록 확인' : (r.log || '보낼 브리핑이 없습니다')); else if ('on' in o) famToast(o.on ? '뉴스 브리핑을 ' + r.room + '에 공유합니다' : '자동 공유를 껐습니다'); }
     catch (e) { famToast('설정 실패: ' + e.message); }
 }
 (function () {
