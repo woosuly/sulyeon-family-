@@ -76,6 +76,7 @@ function nrSetHtml() {
         <div class="fs-row sub"><div><b>보낼 방</b><small id="nr-log">불러오는 중…</small></div><input id="nr-room" class="fam-in" style="max-width:140px" onchange="nrSave({room:this.value})"></div>
         <div class="fs-row sub" id="nr-rooms" style="flex-wrap:wrap;gap:4px"></div>
         <div class="fs-row sub"><div><small>그 방 답장 칸이 살아 있으면 자동 전송 · 없으면 '브리핑 준비됨' 알림 → 누르면 카톡이 열리고 방만 골라 전송 (그 뒤 21시 전 그 방에 카톡이 오면 자동 전송)</small></div><button class="fam-btn" onclick="nrMake()">지금 만들어 보내기</button></div>
+        <div class="fs-row sub"><div><small>마지막으로 만든 브리핑 전체(카톡에 간 것과 비교용)</small></div><button class="fam-btn" onclick="nrView()">브리핑 보기</button></div>
         <div class="fs-row sub"><textarea id="nr-paste" class="fam-in" rows="2" placeholder="시험: 뉴스 글을 붙여 넣고 →" style="flex:1"></textarea><button class="fam-btn pri" onclick="nrPaste()">붙여 보내기</button></div>
         <div class="fs-row sub"><div><small>그 방에 새 카톡이 없어 못 보낼 때: 날씨 붙여 줄인 글로 카톡 공유창을 열어 방만 고르면 됨</small></div><button class="fam-btn" onclick="nrShare()">카톡으로 직접 공유</button></div>`;
 }
@@ -164,6 +165,12 @@ async function nrPaste() {
     if (!t) { try { t = (await navigator.clipboard.readText() || '').trim(); } catch (e) {} }
     if (t.length < 100) { famToast('뉴스 글을 붙여 넣어 주세요'); return; }
     famToast('요약해서 보내는 중… (최대 1분)'); const ai = nrAiCfg(); await nrSave(ai ? { text: t, ai } : { text: t }); if (el) el.value = '';
+}
+async function nrView() {
+    const N = kkN(); if (!N || !N.newsRelay) return;
+    const r = await N.newsRelay({}).catch(() => ({})), t = r.lastMsg || '';
+    if (!t) { famToast('아직 만든 브리핑이 없습니다'); return; }
+    famSheet(`<b>📊 마지막 브리핑 · ${t.length}자</b><pre style="white-space:pre-wrap;font:13px/1.5 inherit;margin:8px 0 0">${famEsc(t)}</pre><button class="fam-btn" style="margin-top:8px" onclick="famShare(${famEsc(JSON.stringify(t))})">카톡으로 공유</button>`);
 }
 async function nrMake() {
     famToast('뉴스 모아 요약하는 중… (최대 1분)'); const ai = nrAiCfg(); await nrSave(ai ? { make: true, ai } : { make: true });

@@ -115,11 +115,12 @@ public class NewsRelay {
         String url; JSONObject req = new JSONObject(); java.util.Map<String, String> hd = new java.util.HashMap<>();
         if ("claude".equals(prov)) {
             url = "https://api.anthropic.com/v1/messages"; hd.put("x-api-key", key); hd.put("anthropic-version", "2023-06-01");
-            req.put("model", model).put("max_tokens", 2000).put("system", PROMPT)
+            req.put("model", model).put("max_tokens", 4000).put("system", PROMPT)
                .put("messages", new org.json.JSONArray().put(new JSONObject().put("role", "user").put("content", body)));
         } else if ("gemini".equals(prov)) {
             url = "https://generativelanguage.googleapis.com/v1beta/models/" + java.net.URLEncoder.encode(model, "UTF-8") + ":generateContent?key=" + java.net.URLEncoder.encode(key, "UTF-8");
             req.put("systemInstruction", new JSONObject().put("parts", new org.json.JSONArray().put(new JSONObject().put("text", PROMPT))))
+               .put("generationConfig", new JSONObject().put("maxOutputTokens", 8192))
                .put("contents", new org.json.JSONArray().put(new JSONObject().put("role", "user").put("parts", new org.json.JSONArray().put(new JSONObject().put("text", body)))));
         } else {
             url = "https://api.openai.com/v1/chat/completions"; hd.put("Authorization", "Bearer " + key);
@@ -135,8 +136,15 @@ public class NewsRelay {
         while ((n = in.read(buf)) > 0) bo.write(buf, 0, n); in.close();
         if (code >= 400) throw new Exception("HTTP " + code);
         JSONObject j = new JSONObject(bo.toString("UTF-8")); StringBuilder out = new StringBuilder();
+        if ("claude".equals(prov) && "max_tokens".equals(j.optString("stop_reason"))) throw new Exception("AI 답이 중간에 끊김(max_tokens)");
+        if ("openai".equals(prov) || "gpt".equals(prov)) { String fr = j.getJSONArray("choices").getJSONObject(0).optString("finish_reason"); if ("length".equals(fr)) throw new Exception("AI 답이 중간에 끊김(length)"); }
         if ("claude".equals(prov)) { org.json.JSONArray a = j.getJSONArray("content"); for (int i = 0; i < a.length(); i++) if ("text".equals(a.getJSONObject(i).optString("type"))) out.append(a.getJSONObject(i).optString("text")); }
-        else if ("gemini".equals(prov)) { org.json.JSONArray a = j.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts"); for (int i = 0; i < a.length(); i++) out.append(a.getJSONObject(i).optString("text")); }
+        else if ("gemini".equals(prov)) {
+            JSONObject cand = j.getJSONArray("candidates").getJSONObject(0);
+            org.json.JSONArray a = cand.getJSONObject("content").getJSONArray("parts");
+            for (int i = 0; i < a.length(); i++) if (!a.getJSONObject(i).optBoolean("thought", false)) out.append(a.getJSONObject(i).optString("text"));   // 생각 과정 제외
+            String fin = cand.optString("finishReason", "STOP"); if (!"STOP".equals(fin)) throw new Exception("AI 답이 중간에 끊김(" + fin + ")");
+        }
         else out.append(j.getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content"));
         return out.toString().replace("**", "").trim();
     }
@@ -277,9 +285,10 @@ public class NewsRelay {
         if (today().equals(sp.getString("sentDay", ""))) { sp.edit().remove("pend").apply(); return false; }
         String[] err = new String[1];
         String real = MsgHub.findRoom(KAKAO, target);   // 알림에 찍힌 실제 방 이름
+        sp.edit().putString("lastMsg", msg).apply();   // 설정 화면 '브리핑 보기'용
         if (MsgHub.send(c, KAKAO, real != null ? real : target, msg, err)) {
             sp.edit().remove("pend").putString("sentDay", today()).apply();
-            log(c, what + " → " + target + " 보냄" + (sp.getBoolean("cut", false) ? " (알림에 일부만 담겨 잘렸을 수 있음)" : ""));
+            log(c, what + " → " + target + " 보냄 (" + msg.length() + "자, " + msg.split("\n", -1).length + "줄)");
             return true;
         }
         log(c, what + " → " + target + " 대기: " + err[0]);

@@ -734,6 +734,7 @@ public class SeolyeonNativePlugin extends Plugin {
         android.content.SharedPreferences sp = NewsRelay.p(getContext());
         JSObject r = new JSObject(); r.put("on", NewsRelay.on(getContext())); r.put("room", NewsRelay.room(getContext())); r.put("log", sp.getString("log", ""));
         r.put("lastLen", sp.getInt("lastLen", 0)); r.put("pend", !sp.getString("pend", "").isEmpty()); r.put("sentDay", sp.getString("sentDay", ""));
+        r.put("lastMsg", sp.getString("lastMsg", sp.getString("pend", "")));
         call.resolve(r);
     }
 
