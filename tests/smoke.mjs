@@ -312,6 +312,14 @@ try {
         ok(/\d{4}-\d{2}-\d{2}/.test(h) && h.split(',').length >= 12, '공휴일 목록 ' + h.slice(0, 80));
         ok(!h.includes('2026-12-26'), '토요일만으로는 넣지 않음');
     });
+    await test('뉴스 브리핑: 3,000자 넘는 글은 기사별 제목+첫 설명으로 줄임', async () => {
+        const r = await page.evaluate(() => {
+            const items = Array.from({ length: 25 }, (_, i) => `☞제목${i} 가나다라마바사…부제...첫 설명 ${'가'.repeat(40)}...둘째 설명 ${'나'.repeat(40)}...셋째 ${'다'.repeat(30)}`);
+            const t = '★★12월 21일 주요신문 헤드라인★★\n\n《경 제》\n\n' + items.join('\n\n');
+            const s = nrShorten(t, 2880); return { before: t.length, after: s.length, keeps: /첫 설명/.test(s) && !/둘째 설명/.test(s), head: s.startsWith('★★') };
+        });
+        ok(r.before > 3000 && r.after <= 2880 && r.keeps && r.head, JSON.stringify(r));
+    });
     await test('메시지 받기: 정리 중에 또 부르면 끝날 때까지 기다림 + 보이스톡 알림은 버림', async () => {
         const r = await page.evaluate(async () => {
             window.famCallAI = async () => { await new Promise(r => setTimeout(r, 400)); return { text: '[{"i":0,"skip":true},{"i":1,"skip":true}]' }; };

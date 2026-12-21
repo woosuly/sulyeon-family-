@@ -75,7 +75,8 @@ function nrSetHtml() {
     return `<label class="fs-tog"><div><b>뉴스 브리핑 자동 공유</b><small>카톡으로 오는 '주요신문 헤드라인'에 청주 날씨를 붙여 보냄 · 평일 아침 8시 · 주말·공휴일 제외</small></div><input type="checkbox" id="nr-on" onchange="nrSave({on:this.checked})"></label>
         <div class="fs-row sub"><div><b>보낼 방</b><small id="nr-log">불러오는 중…</small></div><input id="nr-room" class="fam-in" style="max-width:140px" onchange="nrSave({room:this.value})"></div>
         <div class="fs-row sub"><div><small>그 방 알림이 하루 안에 한 번은 와 있어야 보낼 수 있음 · 없으면 8시 이후 그 방에 새 알림이 올 때 보냄(21시까지)</small></div><button class="fam-btn" onclick="nrSave({send:true})">지금 보내기</button></div>
-        <div class="fs-row sub"><textarea id="nr-paste" class="fam-in" rows="2" placeholder="시험: 뉴스 글을 붙여 넣고 →" style="flex:1"></textarea><button class="fam-btn pri" onclick="nrPaste()">붙여 보내기</button></div>`;
+        <div class="fs-row sub"><textarea id="nr-paste" class="fam-in" rows="2" placeholder="시험: 뉴스 글을 붙여 넣고 →" style="flex:1"></textarea><button class="fam-btn pri" onclick="nrPaste()">붙여 보내기</button></div>
+        <div class="fs-row sub"><div><small>그 방에 새 카톡이 없어 못 보낼 때: 날씨 붙여 줄인 글로 카톡 공유창을 열어 방만 고르면 됨</small></div><button class="fam-btn" onclick="nrShare()">카톡으로 직접 공유</button></div>`;
 }
 function nrShow(r) {
     const on = document.getElementById('nr-on'), rm = document.getElementById('nr-room'), lg = document.getElementById('nr-log');
@@ -83,6 +84,39 @@ function nrShow(r) {
     if (lg) lg.textContent = (r.log || '아직 받은 브리핑 없음') + (r.pend ? ' · 보낼 것 대기 중' : '');
 }
 function nrLoad() { const N = kkN(); if (N && N.newsRelay) N.newsRelay({}).then(nrShow).catch(() => {}); }
+// 앱(NewsRelay.java)과 같은 규칙: 기사마다 제목+첫 설명 → 그래도 길면 제목만 → 그래도 길면 뒤를 자름
+function nrTrim(t, keep) {
+    const o = [];
+    for (let l of String(t).split('\n')) {
+        l = l.trim(); if (!l) continue;
+        if (l.startsWith('《') && o.length) o.push('');
+        if (l.startsWith('☞')) { const seg = l.split('...'); l = seg[0].trim() + seg.slice(1, keep + 1).map(x => '...' + x.trim()).join(''); }
+        o.push(l);
+    }
+    return o.join('\n').trim();
+}
+function nrShorten(t, max) {
+    if (t.length <= max) return t;
+    const a = nrTrim(t, 1); if (a.length <= max) return a;
+    const b = nrTrim(t, 0); if (b.length <= max) return b;
+    const cut = b.lastIndexOf('\n', max - 2); return b.slice(0, cut > 0 ? cut : max - 2) + '\n…';
+}
+const NR_DESC = c => c <= 0 ? '맑음' : c <= 2 ? '구름 조금' : c === 3 ? '흐림' : c <= 48 ? '안개' : c <= 67 ? '비' : c <= 77 ? '눈' : c <= 82 ? '소나기' : c <= 86 ? '눈' : '뇌우';
+const NR_ICON = c => c <= 0 ? '☀️' : c <= 2 ? '🌤' : c === 3 ? '☁️' : c <= 48 ? '🌫' : c <= 67 ? '🌧' : c <= 77 ? '❄️' : c <= 82 ? '🌦' : c <= 86 ? '❄️' : '⛈';
+async function nrWeather() {
+    const d = new Date(), day = `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]})`;
+    try {
+        const j = await (await fetch('https://api.open-meteo.com/v1/forecast?latitude=36.6424&longitude=127.489&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&forecast_days=1&timezone=Asia%2FSeoul')).json();
+        const c = j.daily.weather_code[0], pop = j.daily.precipitation_probability_max[0];
+        return `${NR_ICON(c)} ${day} 청주 날씨 · ${NR_DESC(c)} · 지금 ${Math.round(j.current.temperature_2m)}° · 최저 ${Math.round(j.daily.temperature_2m_min[0])}° / 최고 ${Math.round(j.daily.temperature_2m_max[0])}°` + (pop != null ? ` · 비·눈 올 확률 ${pop}%` : '');
+    } catch (e) { return `🌤 ${day} 청주 날씨는 지금 불러오지 못했습니다`; }
+}
+async function nrShare() {
+    const el = document.getElementById('nr-paste'); let t = (el && el.value || '').trim();
+    if (!t) { try { t = (await navigator.clipboard.readText() || '').trim(); } catch (e) {} }
+    if (t.length < 100) { famToast('뉴스 글을 복사하거나 칸에 붙여 넣어 주세요'); return; }
+    famShare((await nrWeather()) + '\n\n' + nrShorten(t, 3000 - 120));
+}
 async function nrPaste() {
     const el = document.getElementById('nr-paste'); let t = (el && el.value || '').trim();
     if (!t) { try { t = (await navigator.clipboard.readText() || '').trim(); } catch (e) {} }
