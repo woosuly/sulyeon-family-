@@ -693,13 +693,15 @@ public class SeolyeonNativePlugin extends Plugin {
         android.content.SharedPreferences.Editor e = NewsRelay.p(getContext()).edit();
         if (call.hasOption("on")) e.putBoolean("on", Boolean.TRUE.equals(call.getBoolean("on", false)));
         if (call.hasOption("room")) { String r = call.getString("room", "").trim(); if (!r.isEmpty()) e.putString("room", r); }
-        if (call.hasOption("holi")) e.putString("holi", call.getString("holi", ""));   // 공휴일 "yyyy-MM-dd,..." (앱이 넘겨 줌)
+        if (call.hasOption("holi")) e.putString("holi", call.getString("holi", ""));
+        JSObject ai = call.getObject("ai");   // 투자 요약용 AI (앱의 AI 설정을 그대로 넘겨 받음)
+        if (ai != null) e.putString("aiProv", ai.getString("p", "")).putString("aiKey", ai.getString("key", "")).putString("aiModel", ai.getString("model", ""));   // 공휴일 "yyyy-MM-dd,..." (앱이 넘겨 줌)
         e.apply();
         String paste = call.getString("text", "");
         if (paste != null && paste.trim().length() > 0) {   // 붙여 넣은 뉴스로 지금 시험 발송 (날씨 붙이고 3,000자 안으로)
             final android.content.Context ctx = getContext(); final String body = paste.trim();
             new Thread(() -> {
-                NewsRelay.p(ctx).edit().putString("pend", NewsRelay.weather() + "\n\n" + NewsRelay.shorten(body, 3000 - 120))
+                NewsRelay.p(ctx).edit().putString("pend", NewsRelay.compose(ctx, body))
                         .putString("pendDay", NewsRelay.today()).putInt("lastLen", body.length()).putBoolean("cut", false).remove("sentDay").apply();
                 NewsRelay.trySend(ctx, "시험 발송");
                 android.content.SharedPreferences sp = NewsRelay.p(ctx);

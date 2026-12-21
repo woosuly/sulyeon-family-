@@ -95,6 +95,12 @@ public class MsgHub {
         }
         return a;
     }
+    /** 답장 칸이 있는 방 중 이름이 맞는 것 (띄어쓰기·인원수 무시) */
+    static synchronized String findRoom(String pkg, String want) {
+        String hit = null;
+        for (Target t : targets.values()) if (pkg.equals(t.pkg) && NewsRelay.sameRoom(t.room, want)) hit = t.room;   // 가장 최근 것
+        return hit;
+    }
     /** 보냄 성공 true. 실패 이유는 err[0] */
     static synchronized boolean send(Context c, String pkg, String room, String text, String[] err) {
         Target t = targets.get(pkg + "|" + room);

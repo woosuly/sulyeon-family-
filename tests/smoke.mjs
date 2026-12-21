@@ -320,6 +320,13 @@ try {
         });
         ok(r.before > 3000 && r.after <= 2880 && r.keeps && r.head, JSON.stringify(r));
     });
+    await test('뉴스 브리핑: AI 실패 시 경제·금융·기업·부동산 섹션만 남김', async () => {
+        const r = await page.evaluate(() => {
+            const t = '★★헤드라인★★\n《경 제》\n☞물가...설명\n《사 회》\n☞사건...설명\n《부 동 산》\n☞집값...설명\n《국 제》\n☞외교...설명';
+            const e = nrEcon(t); return { econ: /물가/.test(e) && /집값/.test(e), noSoc: !/사건/.test(e) && !/외교/.test(e), head: /헤드라인/.test(e) };
+        });
+        eq(r, { econ: true, noSoc: true, head: true });
+    });
     await test('메시지 받기: 정리 중에 또 부르면 끝날 때까지 기다림 + 보이스톡 알림은 버림', async () => {
         const r = await page.evaluate(async () => {
             window.famCallAI = async () => { await new Promise(r => setTimeout(r, 400)); return { text: '[{"i":0,"skip":true},{"i":1,"skip":true}]' }; };

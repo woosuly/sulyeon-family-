@@ -72,8 +72,9 @@ function kkSetHtml() {
 function nrSetHtml() {
     const N = kkN(); if (!N || !N.newsRelay) return '';
     setTimeout(nrLoad, 60);
-    return `<label class="fs-tog"><div><b>뉴스 브리핑 자동 공유</b><small>카톡으로 오는 '주요신문 헤드라인'에 청주 날씨를 붙여 보냄 · 평일 아침 8시 · 주말·공휴일 제외</small></div><input type="checkbox" id="nr-on" onchange="nrSave({on:this.checked})"></label>
+    return `<label class="fs-tog"><div><b>뉴스 브리핑 자동 공유</b><small>카톡으로 오는 '주요신문 헤드라인'을 투자 참고용(정책·국내 경제 위주)으로 요약해 청주 날씨와 함께 보냄 · 평일 아침 8시 · 주말·공휴일 제외</small></div><input type="checkbox" id="nr-on" onchange="nrSave({on:this.checked})"></label>
         <div class="fs-row sub"><div><b>보낼 방</b><small id="nr-log">불러오는 중…</small></div><input id="nr-room" class="fam-in" style="max-width:140px" onchange="nrSave({room:this.value})"></div>
+        <div class="fs-row sub" id="nr-rooms" style="flex-wrap:wrap;gap:4px"></div>
         <div class="fs-row sub"><div><small>그 방 알림이 하루 안에 한 번은 와 있어야 보낼 수 있음 · 없으면 8시 이후 그 방에 새 알림이 올 때 보냄(21시까지)</small></div><button class="fam-btn" onclick="nrSave({send:true})">지금 보내기</button></div>
         <div class="fs-row sub"><textarea id="nr-paste" class="fam-in" rows="2" placeholder="시험: 뉴스 글을 붙여 넣고 →" style="flex:1"></textarea><button class="fam-btn pri" onclick="nrPaste()">붙여 보내기</button></div>
         <div class="fs-row sub"><div><small>그 방에 새 카톡이 없어 못 보낼 때: 날씨 붙여 줄인 글로 카톡 공유창을 열어 방만 고르면 됨</small></div><button class="fam-btn" onclick="nrShare()">카톡으로 직접 공유</button></div>`;
@@ -83,7 +84,17 @@ function nrShow(r) {
     if (on) on.checked = !!r.on; if (rm && document.activeElement !== rm) rm.value = r.room || '';
     if (lg) lg.textContent = (r.log || '아직 받은 브리핑 없음') + (r.pend ? ' · 보낼 것 대기 중' : '');
 }
-function nrLoad() { const N = kkN(); if (N && N.newsRelay) N.newsRelay({}).then(nrShow).catch(() => {}); }
+function nrLoad() {
+    const N = kkN(); if (!N || !N.newsRelay) return;
+    N.newsRelay({}).then(nrShow).catch(() => {});
+    // 지금 답장 칸이 살아 있는 카톡방 (여기 보이는 방이어야 바로 보낼 수 있음) — 누르면 보낼 방으로
+    if (N.replyTargets) N.replyTargets().then(r => {
+        const el = document.getElementById('nr-rooms'); if (!el) return;
+        const rooms = (r.items || []).filter(t => /kakao/.test(t.pkg)).map(t => t.room);
+        el.innerHTML = rooms.length ? '<small style="width:100%">지금 보낼 수 있는 카톡방:</small>' + rooms.slice(0, 12).map(x => `<button class="fam-btn" style="padding:3px 8px;font-size:12px" onclick="nrSave({room:${famEsc(JSON.stringify(x))}})">${famEsc(x)}</button>`).join('')
+            : '<small>지금 보낼 수 있는 카톡방이 없음 (설연 설치·업데이트 뒤 카톡이 온 방만 보임)</small>';
+    }).catch(() => {});
+}
 // 앱(NewsRelay.java)과 같은 규칙: 기사마다 제목+첫 설명 → 그래도 길면 제목만 → 그래도 길면 뒤를 자름
 function nrTrim(t, keep) {
     const o = [];
@@ -111,17 +122,48 @@ async function nrWeather() {
         return `${NR_ICON(c)} ${day} 청주 날씨 · ${NR_DESC(c)} · 지금 ${Math.round(j.current.temperature_2m)}° · 최저 ${Math.round(j.daily.temperature_2m_min[0])}° / 최고 ${Math.round(j.daily.temperature_2m_max[0])}°` + (pop != null ? ` · 비·눈 올 확률 ${pop}%` : '');
     } catch (e) { return `🌤 ${day} 청주 날씨는 지금 불러오지 못했습니다`; }
 }
+const NR_PROMPT = `아래는 오늘 주요신문 헤드라인 모음이다. 투자 참고용 아침 브리핑으로 다시 정리하라.
+- 정책(정부·한은·금융당국·세제·규제)과 국내 경제·금융시장·산업/기업·부동산 위주. 사회면 사건·사고·정치 공방은 뺀다. 해외 기사는 국내 시장·업종에 영향 있는 것만.
+- 형식(카카오톡용 평문, 마크다운·굵게 금지):
+📊 투자 참고 브리핑
+
+[정책]
+• 핵심 한 줄 → 시장·업종 시사점
+[시장·금융]
+…
+[산업·기업]
+…
+[부동산]
+…
+[해외 변수]
+…
+
+오늘 볼 것: 원문에 나온 발표·일정만 1~3개
+- 섹션별 2~4개, 해당 없으면 섹션 생략. 원문에 없는 수치·사실·전망을 지어내지 말 것. 매수·매도 권유 표현 금지.
+- 전체 1,600자 이내.`;
+function nrEcon(t) {
+    const o = []; let keep = true, any = false;
+    for (const line of String(t).split('\n')) { const l = line.trim(); if (l.startsWith('《')) { keep = /(경제|금융|기업|부동산|정책|산업|증권|재테크)/.test(l.replace(/[\s《》]/g, '')); any = any || keep; } if (keep) o.push(line); }
+    return any ? o.join('\n').trim() : t;
+}
+async function nrCompose(t) {
+    let sum = '';
+    try { if (typeof famCallAI === 'function') sum = ((await famCallAI(NR_PROMPT, t, { maxTokens: 2000 })).text || '').replace(/\*\*/g, '').trim(); } catch (e) {}
+    if (sum.length < 80) sum = nrShorten(nrEcon(t), 3000 - 120); else if (sum.length > 2880) sum = nrShorten(sum, 2880);
+    return (await nrWeather()) + '\n\n' + sum;
+}
 async function nrShare() {
     const el = document.getElementById('nr-paste'); let t = (el && el.value || '').trim();
     if (!t) { try { t = (await navigator.clipboard.readText() || '').trim(); } catch (e) {} }
     if (t.length < 100) { famToast('뉴스 글을 복사하거나 칸에 붙여 넣어 주세요'); return; }
-    famShare((await nrWeather()) + '\n\n' + nrShorten(t, 3000 - 120));
+    famToast('투자 참고용으로 요약하는 중…');
+    famShare(await nrCompose(t));
 }
 async function nrPaste() {
     const el = document.getElementById('nr-paste'); let t = (el && el.value || '').trim();
     if (!t) { try { t = (await navigator.clipboard.readText() || '').trim(); } catch (e) {} }
     if (t.length < 100) { famToast('뉴스 글을 붙여 넣어 주세요'); return; }
-    famToast('날씨 붙여 보내는 중…'); await nrSave({ text: t }); if (el) el.value = '';
+    famToast('요약해서 보내는 중… (최대 1분)'); const ai = nrAiCfg(); await nrSave(ai ? { text: t, ai } : { text: t }); if (el) el.value = '';
 }
 async function nrSave(o) {
     const N = kkN(); if (!N || !N.newsRelay) return;
@@ -156,5 +198,12 @@ function nrHoliList() {
     for (let i = 0; i < 400; i++, d.setDate(d.getDate() + 1)) { const ds = famDs(d); if (famHoli(ds)) out.push(ds); }
     return out.join(',');
 }
-function nrHoliSync() { const N = kkN(); if (!N || !N.newsRelay) return; const h = nrHoliList(); if (h) N.newsRelay({ holi: h }).catch(() => {}); }
+function nrAiCfg() {
+    try { const p = famProv(), key = (famKeys()[p] || '').trim(); return key ? { p, key, model: famModel(p) } : null; } catch (e) { return null; }
+}
+function nrHoliSync() {
+    const N = kkN(); if (!N || !N.newsRelay) return;
+    const o = {}, h = nrHoliList(), ai = nrAiCfg(); if (h) o.holi = h; if (ai) o.ai = ai;
+    if (Object.keys(o).length) N.newsRelay(o).catch(() => {});
+}
 (() => { const wait = () => { if (window.firebase && firebase.auth) firebase.auth().onAuthStateChanged(u => { if (u) setTimeout(() => { kkWifeOff(); nrFirstOn(); setTimeout(nrHoliSync, 3000); }, 2000); }); else setTimeout(wait, 1000); }; wait(); })();
