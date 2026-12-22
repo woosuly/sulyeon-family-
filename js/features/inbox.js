@@ -20,7 +20,15 @@ const ibLS = (k, v) => { try { if (v === undefined) return JSON.parse(localStora
 function ibParseCard(text, ts) {
     const t = ibNorm(text);
     let m, r = null;
-    if ((m = t.match(/삼성(?:카드)?\s*(\d{4})\s*승인\s*(?:\S+\s+)?([\d,]+)\s*원\s*(?:일시불|\d+\s*개월|할부\S*)?\s*(\d{1,2})\/(\d{1,2})\s+(\d{1,2}:\d{2})\s+(.+?)(?:\s*누적\s*[\d,]+\s*원.*)?$/)))
+    // "[삼성카드]취소 12/11거래 2건 대한항공(주) -1,456,400원 일시불" — 카드번호 없음, 날짜는 원래 거래일 → 가계부엔 받은 날로
+    if ((m = t.match(/삼성(?:카드)?\]?\s*(\d{4})?\s*(?:승인)?\s*취소\s*(\d{1,2})\/(\d{1,2})\s*거래\s*(?:(\d+)\s*건)?\s*(.+?)\s+-?\s*([\d,]+)\s*원/))) {
+        const now = new Date(ts || Date.now());
+        r = { card: m[1] || ibOnlyCard(), cancel: true, amt: +m[6].replace(/,/g, ''), mo: now.getMonth() + 1, d: now.getDate(), hm: '', merchant: m[5].trim(), origMo: +m[2], origD: +m[3], cnt: +(m[4] || 1) };
+    }
+    // "[삼성카드]1089 자동결제 12/21접수 SK통신료(431324) 98,950원"
+    else if ((m = t.match(/삼성(?:카드)?\]?\s*(\d{4})\s*자동\s*결제\s*(\d{1,2})\/(\d{1,2})\s*접수\s+(.+?)\s+([\d,]+)\s*원/)))
+        r = { card: m[1], cancel: false, amt: +m[5].replace(/,/g, ''), mo: +m[2], d: +m[3], hm: '', merchant: m[4].replace(/\(\d+\)\s*$/, '').trim(), auto: true };
+    else if ((m = t.match(/삼성(?:카드)?\s*(\d{4})\s*승인\s*(?:\S+\s+)?([\d,]+)\s*원\s*(?:일시불|\d+\s*개월|할부\S*)?\s*(\d{1,2})\/(\d{1,2})\s+(\d{1,2}:\d{2})\s+(.+?)(?:\s*누적\s*[\d,]+\s*원.*)?$/)))
         r = { card: m[1], cancel: false, amt: +m[2].replace(/,/g, ''), mo: +m[3], d: +m[4], hm: m[5], merchant: m[6].trim() };
     else if ((m = t.match(/삼성(?:카드)?\]?\s*(\d{4})\s*취소\s*(\d{1,2})\/(\d{1,2})\s+(.+?)\s+-?\s*([\d,]+)\s*원/)))
         r = { card: m[1], cancel: true, amt: +m[5].replace(/,/g, ''), mo: +m[2], d: +m[3], hm: '', merchant: m[4].trim() };
@@ -31,10 +39,13 @@ function ibParseCard(text, ts) {
     const base = new Date(ts || Date.now());
     let y = base.getFullYear(); if (r.mo > base.getMonth() + 1) y--;   // 1월에 받은 12월 결제 등
     r.date = `${y}-${String(r.mo).padStart(2, '0')}-${String(r.d).padStart(2, '0')}`;
+    if (r.origMo) { let oy = base.getFullYear(); if (r.origMo > base.getMonth() + 1) oy--; r.origDate = `${oy}-${String(r.origMo).padStart(2, '0')}-${String(r.origD).padStart(2, '0')}`; }
     r.key = 'c_' + ibHash([r.card, r.cancel ? 'x' : 'o', r.date, r.hm, r.amt, r.merchant.replace(/\s/g, '')].join('|'));
     return r;
 }
-const ibLooksCard = t => t.length < 600 && /(카드|삼성)/.test(t) && /(\d{4}\s*(승인|취소)[\s\S]*?[\d,]+\s*원|(승인|취소)[\s\S]*?\d{4}[\s\S]*?[\d,]+\s*원)/.test(t);
+// 카드번호가 안 찍힌 문자(삼성카드 거래 취소 안내): 지정 카드가 하나면 그 카드로
+function ibOnlyCard() { const k = Object.keys(ibCards); return k.length === 1 ? k[0] : ''; }
+const ibLooksCard = t => t.length < 600 && /(카드|삼성)/.test(t) && /(취소\s*\d{1,2}\/\d{1,2}\s*거래|\d{4}\s*자동\s*결제|\d{4}\s*(승인|취소)[\s\S]*?[\d,]+\s*원|(승인|취소)[\s\S]*?\d{4}[\s\S]*?[\d,]+\s*원)/.test(t);
 // 형식이 조금 다른 카드사 문자 예비 해석: 카드 4자리+승인/취소, 금액, 월/일은 꼭 있어야 함
 function ibParseCardLoose(t) {
     if (!/(카드|삼성)/.test(t)) return null;
@@ -53,6 +64,12 @@ function ibCancelPair(c) {
     if (!c || !(c.amt < 0) || typeof anaAll !== 'function') return null;
     const amt = -c.amt, cm = ibMerch(c.merchant), dt = new Date(c.date).getTime();
     const sim = m => { m = ibMerch(m); if (!m || !cm) return false; if (m.includes(cm) || cm.includes(m)) return true; for (let i = 0; i + 3 <= cm.length; i++) if (m.includes(cm.slice(i, i + 3))) return true; return false; };
+    if (c.origDate) {   // 원래 거래일이 찍힌 취소: 그날 같은 가맹점 결제(여러 건이면 합계가 맞는 묶음)
+        const day = anaAll().filter(e => e.type === '지출' && e.amt > 0 && !e.canceledBy && !e.cancelOf && e.date === c.origDate && sim(e.memo));
+        const one = day.find(e => e.amt === amt); if (one) return one;
+        for (let i = 0; i < day.length; i++) for (let j = i + 1; j < day.length; j++) if (day[i].amt + day[j].amt === amt) return [day[i], day[j]];
+        if (day.length && day.reduce((a, e) => a + e.amt, 0) === amt) return day;
+    }
     const cand = anaAll().filter(e => e.type === '지출' && e.amt === amt && !e.canceledBy && !e.cancelOf && e.date <= c.date && dt - new Date(e.date).getTime() <= 120 * 864e5);
     const near = (a, b) => (dt - new Date(a.date).getTime()) - (dt - new Date(b.date).getTime());
     const good = cand.filter(e => sim(e.memo)).sort(near);
@@ -67,7 +84,7 @@ async function ibCardFromText(raw) {
     if (old && old.exists && old.data().status !== 'pending') { famFeedAdd(`이 카드 문자는 이미 ${old.data().status === 'done' ? '가계부에 반영' : '처리'}했습니다. (${ibMD(c.date)} ${famEsc(c.merchant)} ${c.cancel ? '-' : ''}${c.amt.toLocaleString('ko-KR')}원)`); return true; }
     await ref.set({ id: c.key, kind: 'card', owner: famUser() || '정우설', status: 'pending', at: Date.now(), ts: Date.now(),
         card: c.card, member: ibCards[c.card] || famUser() || '정우설', date: c.date, amt: c.cancel ? -c.amt : c.amt, cancel: c.cancel,
-        merchant: c.merchant, category: ibCardCat(c.merchant), raw: ibNorm(raw), hm: c.hm || '', warn: c.cancel ? '' : ibCardWarn(c, [c]) });
+        merchant: c.merchant, category: ibCardCat(c.merchant), raw: ibNorm(raw), hm: c.hm || '', warn: c.cancel ? '' : ibCardWarn(c, [c]) , ...(c.origDate ? { origDate: c.origDate, cnt: c.cnt || 1 } : {})});
     famFeedAdd(`💳 카드 문자를 읽었습니다: <b>${ibMD(c.date)} ${famEsc(c.merchant)} ${c.cancel ? '취소 -' : ''}${c.amt.toLocaleString('ko-KR')}원</b>. 확인 대기에서 반영해 주세요.`);
     setTimeout(() => typeof ibOpen === 'function' && ibOpen(), 300);
     return true;
@@ -163,7 +180,8 @@ async function ibDrainRun(opt) {
             await db.collection('inbox').doc(c.key).set({
                 id: c.key, kind: 'card', owner: me, status: 'pending', at: Date.now(), ts: c.ts,
                 card: c.card, member: ibCards[c.card], date: c.date, amt: c.cancel ? -c.amt : c.amt, cancel: c.cancel,
-                merchant: c.merchant, category: ibCardCat(c.merchant), raw: c.raw, hm: c.hm || '', warn: c.cancel ? '' : ibCardWarn(c, cards)
+                merchant: c.merchant, category: ibCardCat(c.merchant), raw: c.raw, hm: c.hm || '', warn: c.cancel ? '' : ibCardWarn(c, cards),
+                ...(c.origDate ? { origDate: c.origDate, cnt: c.cnt || 1 } : {}), ...(c.auto ? { auto: true } : {})
             });
             seen.add(c.key);
         }
@@ -290,7 +308,7 @@ function ibRender() {
         h += `<div class="ib-sec"><span>가계부 반영 ${cards.length}건</span><button class="fam-btn pri" onclick="ibCardAll()">모두 반영</button></div>`;
         h += cards.map(c => `<div class="ib-item" data-ib="${c.id}">
             <div class="ib-row"><span class="ib-date">${ibMD(c.date)}</span><span class="ib-name">${famEsc(c.merchant)}${c.cancel ? ' <em class="ib-tag">취소</em>' : ''}${c.warn ? ` <em class="ib-tag warn">⚠ ${famEsc(c.warn)}</em>` : ''}</span><b class="ib-amt ${c.cancel ? 'minus' : ''}">${ibWon(c.amt)}</b></div>
-            ${c.cancel ? (() => { const o = ibCancelPair(c); return `<div class="ib-sub">${o ? `원 결제 ${ibMD(o.date)} ${famEsc(String(o.memo || '').split(' · ')[0])} 와 상쇄` : '원 결제를 못 찾음 · 취소 금액만 지출에서 뺌'}</div>`; })() : ''}
+            ${c.cancel ? (() => { const p = ibCancelPair(c), o = Array.isArray(p) ? p[0] : p; return `<div class="ib-sub">${c.origDate ? `${ibMD(c.origDate)} 거래${c.cnt > 1 ? ' ' + c.cnt + '건' : ''} 취소 · ` : ''}${o ? `원 결제 ${ibMD(o.date)} ${famEsc(String(o.memo || '').split(' · ')[0])}${Array.isArray(p) ? ' 외 ' + (p.length - 1) + '건' : ''} 와 상쇄` : '원 결제를 못 찾음 · 취소 금액만 지출에서 뺌'}</div>`; })() : ''}
             <div class="ib-row"><select id="ibc-${c.id}" class="fam-sel ib-cat">${cats(c.category)}</select><span class="ib-sub">${famEsc(c.member)}</span>
             <button class="fam-btn" onclick="ibSkip('${c.id}')">제외</button><button class="fam-btn pri" onclick="ibCardOk('${c.id}')">반영</button></div>
             <input id="ibm-${c.id}" class="fam-in ib-memo" placeholder="기록 (선택) · 예: 부모님 선물, 회사 비용 청구" maxlength="60"></div>`).join('');
@@ -406,11 +424,11 @@ const ibMemo = id => ((document.getElementById('ibm-' + id) || {}).value || '').
 // 가계부 규칙: 결제는 지출 +금액, 취소는 지출 -금액(합계에서 빠짐). 원 결제를 찾으면 서로 연결하고 분류도 원 결제를 따름
 async function ibCardSave(c, cat, note) {
     const aid = 'as_' + c.id, amt = c.cancel ? -Math.abs(c.amt) : Math.abs(c.amt);
-    const orig = c.cancel ? ibCancelPair({ ...c, amt }) : null;
+    const pair = c.cancel ? ibCancelPair({ ...c, amt }) : null, origs = !pair ? [] : Array.isArray(pair) ? pair : [pair], orig = origs[0] || null;
     const category = orig && (!cat || cat === c.category) ? orig.category : (cat || c.category);
     const b = db.batch();
-    b.set(db.collection('assets').doc(aid), { id: aid, member: (orig && orig.member) || c.member || '정우설', date: c.date, type: '지출', category, pay: '카드', amt, memo: c.merchant + (c.cancel ? ' (취소)' : '') + (note ? ' · ' + note : ''), src: 'card', ...(orig ? { cancelOf: orig.id } : {}) });
-    if (orig && orig.id) b.update(db.collection('assets').doc(orig.id), { canceledBy: aid });
+    b.set(db.collection('assets').doc(aid), { id: aid, member: (orig && orig.member) || c.member || '정우설', date: c.date, type: '지출', category, pay: '카드', amt, memo: c.merchant + (c.cancel ? ' (취소)' : '') + (note ? ' · ' + note : ''), src: 'card', ...(orig ? { cancelOf: origs.map(o => o.id).filter(Boolean).join(',') } : {}) });
+    origs.forEach(o => { if (o && o.id) b.update(db.collection('assets').doc(o.id), { canceledBy: aid }); });
     b.update(db.collection('inbox').doc(c.id), { status: 'done', doneAt: Date.now(), assetId: aid });
     await b.commit();
 }

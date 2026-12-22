@@ -15,7 +15,8 @@ public class CardQueue {
     private static final String PREF = "card_queue", KEY = "items";
     private static final int MAX = 300;
     /** 카드 문자처럼 보이는 글: 숫자4자리+승인/취소, 그리고 금액(원) */
-    static final Pattern LOOKS_CARD = Pattern.compile("\\d{4}\\s*(승인|취소)[\\s\\S]*?[\\d,]+\\s*원|(승인|취소)[\\s\\S]*?\\d{4}[\\s\\S]*?[\\d,]+\\s*원");
+    // 승인·취소 / "[삼성카드]취소 12/11거래 2건 … -1,456,400원"(카드번호 없음) / "[삼성카드]1089 자동결제 12/21접수 … 98,950원"
+    static final Pattern LOOKS_CARD = Pattern.compile("\\d{4}\\s*(승인|취소)[\\s\\S]*?[\\d,]+\\s*원|(승인|취소)[\\s\\S]*?\\d{4}[\\s\\S]*?[\\d,]+\\s*원|취소\\s*\\d{1,2}/\\d{1,2}\\s*거래[\\s\\S]*?[\\d,]+\\s*원|\\d{4}\\s*자동\\s*결제[\\s\\S]*?[\\d,]+\\s*원");
 
     /** 인증번호·비밀번호 문자는 저장하지 않음 (폰 밖으로 나가지 않게) */
     static final Pattern SECRET = Pattern.compile("验证码|校验码|动态码|密码|인증\\s*번호|인증\\s*코드|인증요청|본인\\s*확인|OTP|otp|[Vv]erification|비밀번호|보안\\s*코드|확인\\s*코드");

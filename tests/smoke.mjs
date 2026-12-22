@@ -327,6 +327,21 @@ try {
         });
         eq(r, { econ: true, noSoc: true, head: true });
     });
+    await test('카드 문자: 카드번호 없는 거래 취소(여러 건) + 자동결제 접수', async () => {
+        const r = await page.evaluate(async () => {
+            const ts = Date.parse('2026-12-22T09:03:00+09:00');
+            const x = ibParseCard('[삼성카드]취소 12/11거래 2건 대한항공(주) -1,456,400원 일시불', ts);
+            const a = ibParseCard('[삼성카드]1089 자동결제 12/21접수 SK통신료(431324) 98,950원', ts);
+            const o1 = { id: 'as_k1', type: '지출', amt: 728200, date: '2026-12-11', memo: '대한항공(주)', category: '여행', src: 'card' }, o2 = { ...o1, id: 'as_k2' };
+            const keep = window.anaAll; window.anaAll = () => [o1, o2];
+            const p = ibCancelPair({ ...x, amt: -x.amt }); window.anaAll = keep;
+            return { x: x && [x.card, x.cancel, x.amt, x.date, x.origDate, x.cnt, x.merchant], a: a && [a.card, a.cancel, a.amt, a.merchant], pair: Array.isArray(p) ? p.map(e => e.id) : p,
+                looks: ibLooksCard('[삼성카드]취소 12/11거래 2건 대한항공(주) -1,456,400원 일시불') };
+        });
+        eq(r.x, ['1089', true, 1456400, '2026-12-22', '2026-12-11', 2, '대한항공(주)']);
+        eq(r.a, ['1089', false, 98950, 'SK통신료']);
+        eq([r.pair, r.looks], [['as_k1', 'as_k2'], true]);
+    });
     await test('메시지 받기: 정리 중에 또 부르면 끝날 때까지 기다림 + 보이스톡 알림은 버림', async () => {
         const r = await page.evaluate(async () => {
             window.famCallAI = async () => { await new Promise(r => setTimeout(r, 400)); return { text: '[{"i":0,"skip":true},{"i":1,"skip":true}]' }; };
