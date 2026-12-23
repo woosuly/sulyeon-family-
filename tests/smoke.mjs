@@ -273,11 +273,11 @@ try {
             await ibCardSave({ id: 'cx1', cancel: true, amt: -4109, date: '2026-11-11', merchant: '주식회사차지비', category: '기타지출', member: '정우설' }, '기타지출', '');
             window.anaAll = keep;
             const a = window.__db['assets/as_cx1'], o = window.__db['assets/as_o1'];
-            return { p1: p1 && [p1.cancel, p1.amt], p2: p2 && [p2.cancel, p2.amt, p2.merchant], p3: p3 && [p3.cancel, p3.amt], amt: a.amt, of: a.cancelOf, cat: a.category, by: o.canceledBy,
+            return { dt: a.date, p1: p1 && [p1.cancel, p1.amt], p2: p2 && [p2.cancel, p2.amt, p2.merchant], p3: p3 && [p3.cancel, p3.amt], amt: a.amt, of: a.cancelOf, cat: a.category, by: o.canceledBy,
                 html: asAmtHtml({ type: '지출', amt: -4109 }), html2: asAmtHtml({ type: '지출', amt: 4109 }) };
         });
         eq([r.p1, r.p2, r.p3], [[true, 4109], [true, 4109, '지에스차지비'], [true, 5600]]);
-        eq([r.amt, r.of, r.cat, r.by], [-4109, 'as_o1', '교통', 'as_cx1']);
+        eq([r.amt, r.of, r.cat, r.by, r.dt], [-4109, 'as_o1', '교통', 'as_cx1', '2026-11-09']);
         ok(/취소 \+4,109원/.test(r.html) && !/--/.test(r.html), '취소 표시 ' + r.html);
         ok(/-4,109원/.test(r.html2), '지출 표시 ' + r.html2);
     });
@@ -352,9 +352,9 @@ try {
             const sheet = typeof asMonthSheet === 'function';
             if (sheet) asMonthSheet('balance', '2026-12-01', '2026-12-31', '2026년 12월');
             const html = (document.getElementById('fam-sheet-body') || {}).innerHTML || ''; famSheetClose();
-            return { c: c && [c.amt, c.cancelOf], o: o && [o.amt, o.date, o.canceledBy], sheet, bal: /손익/.test(html) && /수입/.test(html) };
+            return { c: c && [c.amt, c.cancelOf, c.date], o: o && [o.amt, o.date, o.canceledBy], sheet, bal: /손익/.test(html) && /수입/.test(html) };
         });
-        eq([r.c, r.o, r.sheet, r.bal], [[-1456400, 'as_cz1_o'], [1456400, '2026-12-11', 'as_cz1'], true, true]);
+        eq([r.c, r.o, r.sheet, r.bal], [[-1456400, 'as_cz1_o', '2026-12-11'], [1456400, '2026-12-11', 'as_cz1'], true, true]);
     });
     await test('메시지 받기: 정리 중에 또 부르면 끝날 때까지 기다림 + 보이스톡 알림은 버림', async () => {
         const r = await page.evaluate(async () => {

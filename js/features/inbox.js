@@ -432,6 +432,22 @@ async function ibFixOrphanCancel(tries) {
         if (orphans.length) famToast(`카드 취소 ${orphans.length}건을 원 결제와 맞췄습니다`);
     } catch (e) { console.warn('ibFixOrphanCancel', e); }
 }
+// 이미 짝지어진 취소를 원 결제 날짜로 옮김 (그날 지출이 취소만큼 줄도록) — 한 번
+async function ibMoveCancelDate(tries) {
+    try {
+        if (localStorage.getItem('ibCancelDate1')) return;
+        if (!localStorage.getItem('ibOrphan1')) { if ((tries || 0) < 8) setTimeout(() => ibMoveCancelDate((tries || 0) + 1), 10000); return; }
+        const all = anaAll(), byId = {}; all.forEach(e => { if (e.id) byId[e.id] = e; });
+        let n = 0;
+        for (const e of all.filter(x => x.type === '지출' && x.amt < 0 && x.cancelOf && x.id)) {
+            const o = byId[String(e.cancelOf).split(',')[0]]; if (!o || !o.date || o.date === e.date) continue;
+            const memo = String(e.memo || '').replace(/\s*\(취소\)/, ` (취소 ${ibMD(e.date)})`);
+            await db.collection('assets').doc(e.id).update({ date: o.date, cancelAt: e.cancelAt || e.date, memo }); n++;
+        }
+        localStorage.setItem('ibCancelDate1', '1');
+        if (n) famToast(`카드 취소 ${n}건을 원 결제 날짜로 옮겼습니다`);
+    } catch (e) { console.warn('ibMoveCancelDate', e); }
+}
 async function ibCleanOld() {
     try {
         if (localStorage.getItem('ibClean1')) return;
@@ -451,7 +467,10 @@ async function ibCardSave(c, cat, note) {
     const pair = c.cancel && !c.noPair ? ibCancelPair({ ...c, amt }) : null, origs = !pair ? [] : Array.isArray(pair) ? pair : [pair], orig = origs[0] || null;
     const category = orig && (!cat || cat === c.category) ? orig.category : (cat || c.category);
     const b = db.batch();
-    b.set(db.collection('assets').doc(aid), { id: aid, member: (orig && orig.member) || c.member || '정우설', date: c.date, type: '지출', category, pay: '카드', amt, memo: c.merchant + (c.cancel ? ' (취소)' : '') + (note ? ' · ' + note : ''), src: 'card', ...(orig ? { cancelOf: origs.map(o => o.id).filter(Boolean).join(',') } : {}) });
+    // 취소는 원 결제 날짜에 붙여 그날 지출에서 바로 빠지게 (실제 취소일은 cancelAt·메모에 남김)
+    const onDate = !c.cancel ? c.date : orig ? orig.date : (c.origDate || c.date);
+    const cancelTag = c.cancel ? (onDate !== c.date ? ` (취소 ${ibMD(c.date)})` : ' (취소)') : '';
+    b.set(db.collection('assets').doc(aid), { id: aid, member: (orig && orig.member) || c.member || '정우설', date: onDate, type: '지출', category, pay: '카드', amt, memo: c.merchant + cancelTag + (note ? ' · ' + note : ''), src: 'card', ...(c.cancel ? { cancelAt: c.date } : {}), ...(orig ? { cancelOf: origs.map(o => o.id).filter(Boolean).join(',') } : {}) });
     origs.forEach(o => { if (o && o.id) b.update(db.collection('assets').doc(o.id), { canceledBy: aid }); });
     if (c.cancel && !origs.length) {   // 원 결제가 가계부에 없음(승인 문자 놓침 등): 원 결제를 같이 넣어 서로 상쇄 → 취소만 +로 잡히지 않게
         const oid = aid + '_o';
@@ -604,7 +623,7 @@ async function ibCheckNow(btn) {
 
 // ── 시작: 로그인 후 목록 구독, 앱으로 돌아올 때마다 문자 가져오기 ──
 (function ibBoot() {
-    const start = () => { ibListen(); ibDrain(); ibCleanOld(); setTimeout(ibFixOrphanCancel, 8000); };
+    const start = () => { ibListen(); ibDrain(); ibCleanOld(); setTimeout(ibFixOrphanCancel, 8000); setTimeout(ibMoveCancelDate, 15000); };
     const wait = () => { if (window.firebase && firebase.auth) firebase.auth().onAuthStateChanged(u => { if (u) setTimeout(start, 1500); }); else setTimeout(wait, 1000); };
     window.addEventListener('load', () => setTimeout(wait, 500));
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { ibDrain(); ibStateRefresh(); } });
