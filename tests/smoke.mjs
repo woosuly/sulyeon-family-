@@ -342,6 +342,20 @@ try {
         eq(r.a, ['1089', false, 98950, 'SK통신료']);
         eq([r.pair, r.looks], [['as_k1', 'as_k2'], true]);
     });
+    await test('카드 취소: 원 결제가 가계부에 없으면 원 결제를 같이 넣어 상쇄 + 배너 누르면 상세', async () => {
+        const r = await page.evaluate(async () => {
+            await db.collection('inbox').doc('cz1').set({ id: 'cz1', status: 'pending' });
+            const keep = window.anaAll; window.anaAll = () => [];
+            await ibCardSave({ id: 'cz1', cancel: true, amt: -1456400, date: '2026-12-22', origDate: '2026-12-11', merchant: '대한항공(주)', category: '여행비', member: '정우설' }, '여행비', '');
+            window.anaAll = keep;
+            const c = window.__db['assets/as_cz1'], o = window.__db['assets/as_cz1_o'];
+            const sheet = typeof asMonthSheet === 'function';
+            if (sheet) asMonthSheet('balance', '2026-12-01', '2026-12-31', '2026년 12월');
+            const html = (document.getElementById('fam-sheet-body') || {}).innerHTML || ''; famSheetClose();
+            return { c: c && [c.amt, c.cancelOf], o: o && [o.amt, o.date, o.canceledBy], sheet, bal: /손익/.test(html) && /수입/.test(html) };
+        });
+        eq([r.c, r.o, r.sheet, r.bal], [[-1456400, 'as_cz1_o'], [1456400, '2026-12-11', 'as_cz1'], true, true]);
+    });
     await test('메시지 받기: 정리 중에 또 부르면 끝날 때까지 기다림 + 보이스톡 알림은 버림', async () => {
         const r = await page.evaluate(async () => {
             window.famCallAI = async () => { await new Promise(r => setTimeout(r, 400)); return { text: '[{"i":0,"skip":true},{"i":1,"skip":true}]' }; };

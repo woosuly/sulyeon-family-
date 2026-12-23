@@ -308,7 +308,7 @@ function ibRender() {
         h += `<div class="ib-sec"><span>가계부 반영 ${cards.length}건</span><button class="fam-btn pri" onclick="ibCardAll()">모두 반영</button></div>`;
         h += cards.map(c => `<div class="ib-item" data-ib="${c.id}">
             <div class="ib-row"><span class="ib-date">${ibMD(c.date)}</span><span class="ib-name">${famEsc(c.merchant)}${c.cancel ? ' <em class="ib-tag">취소</em>' : ''}${c.warn ? ` <em class="ib-tag warn">⚠ ${famEsc(c.warn)}</em>` : ''}</span><b class="ib-amt ${c.cancel ? 'minus' : ''}">${ibWon(c.amt)}</b></div>
-            ${c.cancel ? (() => { const p = ibCancelPair(c), o = Array.isArray(p) ? p[0] : p; return `<div class="ib-sub">${c.origDate ? `${ibMD(c.origDate)} 거래${c.cnt > 1 ? ' ' + c.cnt + '건' : ''} 취소 · ` : ''}${o ? `원 결제 ${ibMD(o.date)} ${famEsc(String(o.memo || '').split(' · ')[0])}${Array.isArray(p) ? ' 외 ' + (p.length - 1) + '건' : ''} 와 상쇄` : '원 결제를 못 찾음 · 취소 금액만 지출에서 뺌'}</div>`; })() : ''}
+            ${c.cancel ? (() => { const p = ibCancelPair(c), o = Array.isArray(p) ? p[0] : p; return `<div class="ib-sub">${c.origDate ? `${ibMD(c.origDate)} 거래${c.cnt > 1 ? ' ' + c.cnt + '건' : ''} 취소 · ` : ''}${o ? `원 결제 ${ibMD(o.date)} ${famEsc(String(o.memo || '').split(' · ')[0])}${Array.isArray(p) ? ' 외 ' + (p.length - 1) + '건' : ''} 와 상쇄` : '원 결제가 가계부에 없음 · 원 결제를 같이 넣어 상쇄'}</div>`; })() : ''}
             <div class="ib-row"><select id="ibc-${c.id}" class="fam-sel ib-cat">${cats(c.category)}</select><span class="ib-sub">${famEsc(c.member)}</span>
             <button class="fam-btn" onclick="ibSkip('${c.id}')">제외</button><button class="fam-btn pri" onclick="ibCardOk('${c.id}')">반영</button></div>
             <input id="ibm-${c.id}" class="fam-in ib-memo" placeholder="기록 (선택) · 예: 부모님 선물, 회사 비용 청구" maxlength="60"></div>`).join('');
@@ -408,6 +408,30 @@ async function ibShopOk(id, btn) {
     } catch (e) { ibBtnBusy(btn, false); famToast('추가 실패: ' + e.message); }
 }
 // 한 번만: 예전 방식으로 쌓인 '할 일 없는 메시지'(답장·일정·기한·장보기 없음)를 확인 대기에서 내림 (원문은 메시지 기록에 남아 있음)
+// 예전에 원 결제 없이 들어간 카드 취소(+만 잡힘) 정리: 짝을 다시 찾고, 없으면 원 결제를 넣어 상쇄 (한 번)
+async function ibFixOrphanCancel(tries) {
+    try {
+        if (localStorage.getItem('ibOrphan1')) return;
+        if (typeof anaAll !== 'function' || !anaAll().length) { if ((tries || 0) < 6) setTimeout(() => ibFixOrphanCancel((tries || 0) + 1), 10000); return; }
+        const orphans = anaAll().filter(e => e.type === '지출' && e.amt < 0 && e.src === 'card' && !e.cancelOf && e.id);
+        for (const e of orphans) {
+            let origDate = '';
+            if (e.id.startsWith('as_')) { const d = await db.collection('inbox').doc(e.id.slice(3)).get().catch(() => null); if (d && d.exists) origDate = d.data().origDate || ''; }
+            const merchant = String(e.memo || '').replace(/\s*\(취소\).*$/, '').split(' · ')[0];
+            const p = ibCancelPair({ amt: e.amt, merchant, date: e.date, origDate }), os = !p ? [] : Array.isArray(p) ? p : [p];
+            const b = db.batch();
+            if (os.length) { os.forEach(o => b.update(db.collection('assets').doc(o.id), { canceledBy: e.id })); b.update(db.collection('assets').doc(e.id), { cancelOf: os.map(o => o.id).join(',') }); }
+            else {
+                const oid = e.id + '_o';
+                b.set(db.collection('assets').doc(oid), { id: oid, member: e.member || '정우설', date: origDate || e.date, type: '지출', category: e.category || '기타지출', pay: '카드', amt: -e.amt, memo: merchant + ' (원 결제 · 취소 문자로 추가)', src: 'card', canceledBy: e.id });
+                b.update(db.collection('assets').doc(e.id), { cancelOf: oid });
+            }
+            await b.commit();
+        }
+        localStorage.setItem('ibOrphan1', '1');
+        if (orphans.length) famToast(`카드 취소 ${orphans.length}건을 원 결제와 맞췄습니다`);
+    } catch (e) { console.warn('ibFixOrphanCancel', e); }
+}
 async function ibCleanOld() {
     try {
         if (localStorage.getItem('ibClean1')) return;
@@ -424,11 +448,16 @@ const ibMemo = id => ((document.getElementById('ibm-' + id) || {}).value || '').
 // 가계부 규칙: 결제는 지출 +금액, 취소는 지출 -금액(합계에서 빠짐). 원 결제를 찾으면 서로 연결하고 분류도 원 결제를 따름
 async function ibCardSave(c, cat, note) {
     const aid = 'as_' + c.id, amt = c.cancel ? -Math.abs(c.amt) : Math.abs(c.amt);
-    const pair = c.cancel ? ibCancelPair({ ...c, amt }) : null, origs = !pair ? [] : Array.isArray(pair) ? pair : [pair], orig = origs[0] || null;
+    const pair = c.cancel && !c.noPair ? ibCancelPair({ ...c, amt }) : null, origs = !pair ? [] : Array.isArray(pair) ? pair : [pair], orig = origs[0] || null;
     const category = orig && (!cat || cat === c.category) ? orig.category : (cat || c.category);
     const b = db.batch();
     b.set(db.collection('assets').doc(aid), { id: aid, member: (orig && orig.member) || c.member || '정우설', date: c.date, type: '지출', category, pay: '카드', amt, memo: c.merchant + (c.cancel ? ' (취소)' : '') + (note ? ' · ' + note : ''), src: 'card', ...(orig ? { cancelOf: origs.map(o => o.id).filter(Boolean).join(',') } : {}) });
     origs.forEach(o => { if (o && o.id) b.update(db.collection('assets').doc(o.id), { canceledBy: aid }); });
+    if (c.cancel && !origs.length) {   // 원 결제가 가계부에 없음(승인 문자 놓침 등): 원 결제를 같이 넣어 서로 상쇄 → 취소만 +로 잡히지 않게
+        const oid = aid + '_o';
+        b.set(db.collection('assets').doc(oid), { id: oid, member: c.member || '정우설', date: c.origDate || c.date, type: '지출', category, pay: '카드', amt: Math.abs(c.amt), memo: c.merchant + ' (원 결제 · 취소 문자로 추가)', src: 'card', canceledBy: aid });
+        b.update(db.collection('assets').doc(aid), { cancelOf: oid });
+    }
     b.update(db.collection('inbox').doc(c.id), { status: 'done', doneAt: Date.now(), assetId: aid });
     await b.commit();
 }
@@ -575,7 +604,7 @@ async function ibCheckNow(btn) {
 
 // ── 시작: 로그인 후 목록 구독, 앱으로 돌아올 때마다 문자 가져오기 ──
 (function ibBoot() {
-    const start = () => { ibListen(); ibDrain(); ibCleanOld(); };
+    const start = () => { ibListen(); ibDrain(); ibCleanOld(); setTimeout(ibFixOrphanCancel, 8000); };
     const wait = () => { if (window.firebase && firebase.auth) firebase.auth().onAuthStateChanged(u => { if (u) setTimeout(start, 1500); }); else setTimeout(wait, 1000); };
     window.addEventListener('load', () => setTimeout(wait, 500));
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { ibDrain(); ibStateRefresh(); } });

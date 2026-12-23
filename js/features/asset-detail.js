@@ -71,6 +71,35 @@
             document.getElementById('acal-balance').textContent = (inc-exp).toLocaleString()+'원';
         }
 
+        // 수입·지출·손익 배너를 누르면 그 기간 상세 (분류별 합계 → 건별, 건을 누르면 그날 내역)
+        function asMonthSheet(kind, from, to, label) {
+            const all = Object.values(assetData || {}).flat().filter(a => a.date && a.date >= from && a.date <= to);
+            const W = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n)).toLocaleString('ko-KR') + '원';
+            const part = type => {
+                const arr = all.filter(a => a.type === type).sort((x, y) => y.date.localeCompare(x.date));
+                const cat = {}; arr.forEach(a => { const k = a.category || '기타'; (cat[k] = cat[k] || []).push(a); });
+                const sum = arr.reduce((s, a) => s + Number(a.amt || 0), 0);
+                const rows = Object.entries(cat).sort((x, y) => y[1].reduce((s, a) => s + +a.amt, 0) - x[1].reduce((s, a) => s + +a.amt, 0)).map(([k, l]) =>
+                    `<details style="border-top:1px solid #eef2f7;padding:6px 0"><summary style="display:flex;justify-content:space-between;cursor:pointer;font-size:13px;font-weight:700"><span>${famEsc(k)} <small style="color:#94a3b8;font-weight:500">${l.length}건</small></span><span>${W(l.reduce((s, a) => s + +a.amt, 0))}</span></summary>` +
+                    l.map(a => `<div onclick="famSheetClose();openAssetDayModal('${a.date}')" style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:4px 0 4px 8px;cursor:pointer"><span style="color:#64748b">${a.date.slice(5).replace('-', '/')} ${famEsc(String(a.memo || a.category || ''))}${a.member ? ' · ' + famEsc(a.member) : ''}</span><span style="white-space:nowrap">${asAmtHtml(a)}</span></div>`).join('') + '</details>').join('');
+                return { sum, html: rows || '<div style="color:#cbd5e1;font-size:13px;padding:10px 0">내역 없음</div>', n: arr.length };
+            };
+            const inc = part('수입'), exp = part('지출');
+            const head = (t, c, v) => `<div style="display:flex;justify-content:space-between;font-weight:800;color:${c};margin:10px 0 4px">${t}<span>${W(v)}</span></div>`;
+            let html = `<b>${famEsc(label)} ${kind === 'income' ? '수입' : kind === 'expense' ? '지출' : '손익'}</b>`;
+            if (kind === 'income') html += head('수입 합계', '#166534', inc.sum) + inc.html;
+            else if (kind === 'expense') html += head('지출 합계', '#991b1b', exp.sum) + exp.html + '<div style="font-size:11px;color:#94a3b8;margin-top:6px">카드 취소는 지출에서 빠지는 금액(취소 +)으로 함께 표시</div>';
+            else html += `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0;text-align:center;font-size:12px"><div>수입<br><b style="color:#166534">${W(inc.sum)}</b></div><div>지출<br><b style="color:#991b1b">${W(exp.sum)}</b></div><div>손익<br><b style="color:${inc.sum - exp.sum < 0 ? '#991b1b' : '#1d4ed8'}">${W(inc.sum - exp.sum)}</b></div></div>` + head('수입', '#166534', inc.sum) + inc.html + head('지출', '#991b1b', exp.sum) + exp.html;
+            famSheet(html);
+        }
+        function asCalMonthSheet(kind) {
+            const y = assetCalViewDate.getFullYear(), m = assetCalViewDate.getMonth() + 1, ym = `${y}-${String(m).padStart(2, '0')}`;
+            asMonthSheet(kind, ym + '-01', ym + '-31', `${y}년 ${m}월`);
+        }
+        function asBalanceSheet() {
+            if (assetPeriod === 'month') asMonthSheet('balance', assetSelectedKey + '-01', assetSelectedKey + '-31', assetSelectedLabel);
+            else { const [f, t] = String(assetSelectedKey).split('~'); asMonthSheet('balance', f, t, assetSelectedLabel); }
+        }
         function showAssetDetail(kind, keep) {
             const box   = document.getElementById('asset-detail-box');
             const title = document.getElementById('asset-detail-title');

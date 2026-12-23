@@ -277,7 +277,7 @@
                         <small>지출</small>
                         <div id="asset-total-expense">–</div>
                     </div>
-                    <div id="asset-balance-card" class="sum-box bal">
+                    <div id="asset-balance-card" class="sum-box bal" onclick="asBalanceSheet()">
                         <small>손익</small>
                         <div id="asset-balance">–</div>
                     </div>
@@ -823,13 +823,13 @@
                 </div>
                 <!-- 월 합계 -->
                 <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;">
-                    <div class="sum-box inc" style="cursor:default"><small>수입</small>
+                    <div class="sum-box inc" onclick="asCalMonthSheet('income')"><small>수입</small>
                         <div id="acal-income">–</div>
                     </div>
-                    <div class="sum-box exp" style="cursor:default"><small>지출</small>
+                    <div class="sum-box exp" onclick="asCalMonthSheet('expense')"><small>지출</small>
                         <div id="acal-expense">–</div>
                     </div>
-                    <div class="sum-box bal"><small>손익</small>
+                    <div class="sum-box bal" onclick="asCalMonthSheet('balance')"><small>손익</small>
                         <div id="acal-balance">–</div>
                     </div>
                 </div>
