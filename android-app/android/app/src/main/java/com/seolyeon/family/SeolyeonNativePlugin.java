@@ -695,6 +695,8 @@ public class SeolyeonNativePlugin extends Plugin {
         if (call.hasOption("room")) { String r = call.getString("room", "").trim(); if (!r.isEmpty()) e.putString("room", r); }
         if (call.hasOption("holi")) e.putString("holi", call.getString("holi", ""));
         JSObject ai = call.getObject("ai");   // 투자 요약용 AI (앱의 AI 설정을 그대로 넘겨 받음)
+        org.json.JSONArray ais = null; try { ais = call.getArray("ais"); } catch (Exception ignored) { }
+        if (ais != null) e.putString("ais", ais.toString());   // 지금 AI가 실패하면 다른 AI로
         if (ai != null) e.putString("aiProv", ai.getString("p", "")).putString("aiKey", ai.getString("key", "")).putString("aiModel", ai.getString("model", ""));   // 공휴일 "yyyy-MM-dd,..." (앱이 넘겨 줌)
         e.apply();
         String paste = call.getString("text", "");

@@ -102,10 +102,25 @@ public class NewsRelay {
         return any ? o.toString().trim() : t;
     }
     /** 앱이 넘겨 준 AI 키로 요약 (claude / gpt / gemini) */
+    /** 앱이 넘겨 준 AI들(지금 쓰는 것 먼저)로 차례로, 각 2번까지 시도 */
     static String ai(Context c, String body) throws Exception {
         SharedPreferences sp = p(c);
-        String prov = sp.getString("aiProv", ""), key = sp.getString("aiKey", ""), model = sp.getString("aiModel", "");
-        if (key.isEmpty() || model.isEmpty()) return null;
+        java.util.List<String[]> list = new java.util.ArrayList<>();
+        try { org.json.JSONArray a = new org.json.JSONArray(sp.getString("ais", "[]")); for (int i = 0; i < a.length(); i++) { JSONObject o = a.getJSONObject(i); list.add(new String[]{ o.optString("p"), o.optString("key"), o.optString("model") }); } } catch (Exception ignored) { }
+        if (list.isEmpty()) list.add(new String[]{ sp.getString("aiProv", ""), sp.getString("aiKey", ""), sp.getString("aiModel", "") });
+        Exception last = null; StringBuilder why = new StringBuilder();
+        for (String[] a : list) {
+            if (a[1].isEmpty() || a[2].isEmpty()) continue;
+            for (int t = 0; t < 2; t++) {
+                try { String r = ai1(a[0], a[1], a[2], body); if (r != null && r.trim().length() >= 80) { if (why.length() > 0) log(c, "AI 재시도로 성공(" + a[0] + ") · 앞선 실패: " + why); return r; } }
+                catch (Exception e) { last = e; why.append(a[0]).append(':').append(e.getMessage()).append(' '); }
+                try { Thread.sleep(3000); } catch (InterruptedException ignored) { }
+            }
+        }
+        if (last != null) throw new Exception(why.toString().trim());
+        return null;
+    }
+    static String ai1(String prov, String key, String model, String body) throws Exception {
         String url; JSONObject req = new JSONObject(); java.util.Map<String, String> hd = new java.util.HashMap<>();
         if ("claude".equals(prov)) {
             url = "https://api.anthropic.com/v1/messages"; hd.put("x-api-key", key); hd.put("anthropic-version", "2023-06-01");
@@ -114,14 +129,14 @@ public class NewsRelay {
         } else if ("gemini".equals(prov)) {
             url = "https://generativelanguage.googleapis.com/v1beta/models/" + java.net.URLEncoder.encode(model, "UTF-8") + ":generateContent?key=" + java.net.URLEncoder.encode(key, "UTF-8");
             req.put("systemInstruction", new JSONObject().put("parts", new org.json.JSONArray().put(new JSONObject().put("text", PROMPT))))
-               .put("generationConfig", new JSONObject().put("maxOutputTokens", 8192))
+               .put("generationConfig", new JSONObject().put("maxOutputTokens", 16384))
                .put("contents", new org.json.JSONArray().put(new JSONObject().put("role", "user").put("parts", new org.json.JSONArray().put(new JSONObject().put("text", body)))));
         } else {
             url = "https://api.openai.com/v1/chat/completions"; hd.put("Authorization", "Bearer " + key);
             req.put("model", model).put("messages", new org.json.JSONArray().put(new JSONObject().put("role", "system").put("content", PROMPT)).put(new JSONObject().put("role", "user").put("content", body)));
         }
         java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-        h.setRequestMethod("POST"); h.setDoOutput(true); h.setConnectTimeout(15000); h.setReadTimeout(90000);
+        h.setRequestMethod("POST"); h.setDoOutput(true); h.setConnectTimeout(15000); h.setReadTimeout(150000);
         h.setRequestProperty("content-type", "application/json"); for (java.util.Map.Entry<String, String> e : hd.entrySet()) h.setRequestProperty(e.getKey(), e.getValue());
         h.getOutputStream().write(req.toString().getBytes("UTF-8"));
         int code = h.getResponseCode();
@@ -226,11 +241,11 @@ public class NewsRelay {
                 while ((n = in.read(buf)) > 0 && bo.size() < 600000) bo.write(buf, 0, n); in.close();
                 java.util.regex.Matcher m = java.util.regex.Pattern.compile("<item[\\s>][\\s\\S]*?</item>").matcher(bo.toString("UTF-8"));
                 int k = 0;
-                while (m.find() && k < 20) {
+                while (m.find() && k < 15) {
                     String it = m.group();
                     String t = tag(it, "title").replaceAll("\\s+", " ").trim(), link = tag(it, "link").trim();
                     String desc = tag(it, "description").replaceAll("<[^>]+>", " ").replaceAll("&nbsp;", " ").replaceAll("\\s+", " ").trim();
-                    if (desc.length() > 220) desc = desc.substring(0, 220);
+                    if (desc.length() > 150) desc = desc.substring(0, 150);
                     t = t.replaceAll("\\s+-\\s+[^-]{1,20}$", "");   // 구글 뉴스 끝의 " - 언론사"
                     if (link.length() > 120 || !link.startsWith("http")) link = "";
                     String key = t.replaceAll("\\s", ""); if (t.length() < 8 || !seen.add(key)) continue;

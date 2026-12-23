@@ -212,9 +212,16 @@ function nrHoliList() {
 function nrAiCfg() {
     try { const p = famProv(), key = (famKeys()[p] || '').trim(); return key ? { p, key, model: famModel(p) } : null; } catch (e) { return null; }
 }
+// 키가 있는 AI 전부 (지금 쓰는 것 먼저) — 아침 요약이 한 곳에서 실패해도 다른 곳으로
+function nrAiAll() {
+    try {
+        const k = famKeys(), cur = famProv(), ps = [cur, ...['claude', 'gpt', 'gemini'].filter(p => p !== cur)];
+        return ps.filter(p => (k[p] || '').trim()).map(p => ({ p, key: k[p].trim(), model: famModel(p) }));
+    } catch (e) { return []; }
+}
 function nrHoliSync() {
     const N = kkN(); if (!N || !N.newsRelay) return;
-    const o = {}, h = nrHoliList(), ai = nrAiCfg(); if (h) o.holi = h; if (ai) o.ai = ai;
+    const o = {}, h = nrHoliList(), ai = nrAiCfg(), ais = nrAiAll(); if (h) o.holi = h; if (ai) o.ai = ai; if (ais.length) o.ais = ais;
     if (Object.keys(o).length) N.newsRelay(o).catch(() => {});
 }
 (() => { const wait = () => { if (window.firebase && firebase.auth) firebase.auth().onAuthStateChanged(u => { if (u) setTimeout(() => { kkWifeOff(); nrFirstOn(); setTimeout(nrHoliSync, 3000); }, 2000); }); else setTimeout(wait, 1000); }; wait(); })();
