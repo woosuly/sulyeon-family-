@@ -411,8 +411,7 @@ async function ibShopOk(id, btn) {
 // 예전에 원 결제 없이 들어간 카드 취소(+만 잡힘) 정리: 짝을 다시 찾고, 없으면 원 결제를 넣어 상쇄 (한 번)
 async function ibFixOrphanCancel(tries) {
     try {
-        if (localStorage.getItem('ibOrphan1')) return;
-        if (typeof anaAll !== 'function' || !anaAll().length) { if ((tries || 0) < 6) setTimeout(() => ibFixOrphanCancel((tries || 0) + 1), 10000); return; }
+        if (typeof anaAll !== 'function' || !anaAll().length) { if ((tries || 0) < 12) setTimeout(() => ibFixOrphanCancel((tries || 0) + 1), 5000); return; }
         const orphans = anaAll().filter(e => e.type === '지출' && e.amt < 0 && e.src === 'card' && !e.cancelOf && e.id);
         for (const e of orphans) {
             let origDate = '';
@@ -428,15 +427,15 @@ async function ibFixOrphanCancel(tries) {
             }
             await b.commit();
         }
-        localStorage.setItem('ibOrphan1', '1');
         if (orphans.length) famToast(`카드 취소 ${orphans.length}건을 원 결제와 맞췄습니다`);
     } catch (e) { console.warn('ibFixOrphanCancel', e); }
+    setTimeout(ibMoveCancelDate, 3000);   // 짝 맞춘 뒤 날짜 맞추기
 }
-// 이미 짝지어진 취소를 원 결제 날짜로 옮김 (그날 지출이 취소만큼 줄도록) — 한 번
+// 짝지어진 취소가 원 결제와 다른 날에 있으면 원 결제 날짜로 옮김 (그날 지출이 취소만큼 줄도록) — 열 때마다 확인, 옮길 게 없으면 아무것도 안 함
 async function ibMoveCancelDate(tries) {
     try {
-        if (localStorage.getItem('ibCancelDate1')) return;
-        if (!localStorage.getItem('ibOrphan1')) { if ((tries || 0) < 8) setTimeout(() => ibMoveCancelDate((tries || 0) + 1), 10000); return; }
+        const ready = typeof anaAll === 'function' && anaAll().length;
+        if (!ready) { if ((tries || 0) < 12) setTimeout(() => ibMoveCancelDate((tries || 0) + 1), 5000); return; }
         const all = anaAll(), byId = {}; all.forEach(e => { if (e.id) byId[e.id] = e; });
         let n = 0;
         for (const e of all.filter(x => x.type === '지출' && x.amt < 0 && x.cancelOf && x.id)) {
@@ -444,7 +443,6 @@ async function ibMoveCancelDate(tries) {
             const memo = String(e.memo || '').replace(/\s*\(취소\)/, ` (취소 ${ibMD(e.date)})`);
             await db.collection('assets').doc(e.id).update({ date: o.date, cancelAt: e.cancelAt || e.date, memo }); n++;
         }
-        localStorage.setItem('ibCancelDate1', '1');
         if (n) famToast(`카드 취소 ${n}건을 원 결제 날짜로 옮겼습니다`);
     } catch (e) { console.warn('ibMoveCancelDate', e); }
 }
@@ -623,7 +621,7 @@ async function ibCheckNow(btn) {
 
 // ── 시작: 로그인 후 목록 구독, 앱으로 돌아올 때마다 문자 가져오기 ──
 (function ibBoot() {
-    const start = () => { ibListen(); ibDrain(); ibCleanOld(); setTimeout(ibFixOrphanCancel, 8000); setTimeout(ibMoveCancelDate, 15000); };
+    const start = () => { ibListen(); ibDrain(); ibCleanOld(); setTimeout(ibFixOrphanCancel, 6000); };
     const wait = () => { if (window.firebase && firebase.auth) firebase.auth().onAuthStateChanged(u => { if (u) setTimeout(start, 1500); }); else setTimeout(wait, 1000); };
     window.addEventListener('load', () => setTimeout(wait, 500));
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { ibDrain(); ibStateRefresh(); } });
