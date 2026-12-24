@@ -356,6 +356,17 @@ try {
         });
         eq([r.c, r.o, r.sheet, r.bal], [[-1456400, 'as_cz1_o', '2026-12-11'], [1456400, '2026-12-11', 'as_cz1'], true, true]);
     });
+    await test('가계부: 원 결제와 다른 날 저장된 취소도 원 결제일 합계에서 빠짐', async () => {
+        const r = await page.evaluate(async () => {
+            await db.collection('assets').doc('as_m1_o').set({ id: 'as_m1_o', member: '정우설', date: '2026-12-19', type: '지출', amt: 659545, memo: '씨트립', canceledBy: 'as_m1', src: 'card' });
+            await db.collection('assets').doc('as_m1').set({ id: 'as_m1', member: '정우설', date: '2026-12-22', type: '지출', amt: -659545, memo: '씨트립 (취소)', cancelOf: 'as_m1_o', src: 'card' });
+            await new Promise(r => setTimeout(r, 80));
+            const e = Object.values(assetData).flat().find(x => x.id === 'as_m1');
+            const day = Object.values(assetData).flat().filter(x => x.date === '2026-12-19' && /씨트립/.test(x.memo)).reduce((s, x) => s + Number(x.amt), 0);
+            return { date: e && e.date, at: e && e.cancelAt, day };
+        });
+        eq(r, { date: '2026-12-19', at: '2026-12-22', day: 0 });
+    });
     await test('메시지 받기: 정리 중에 또 부르면 끝날 때까지 기다림 + 보이스톡 알림은 버림', async () => {
         const r = await page.evaluate(async () => {
             window.famCallAI = async () => { await new Promise(r => setTimeout(r, 400)); return { text: '[{"i":0,"skip":true},{"i":1,"skip":true}]' }; };

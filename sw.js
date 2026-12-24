@@ -1,6 +1,6 @@
 // 설연 Family — Service Worker v7
 // v6: 앱 파일을 폰에 저장 → 인터넷이 없어도 앱이 열림 (문장집·지난 데이터 사용)
-const CACHE_NAME = 'seolyeon-v141';
+const CACHE_NAME = 'seolyeon-v142';
 const BASE = '/sulyeon-family-/';
 // 앱 파일 (폴더 구조 변경 시 함께 수정)
 const APP_FILES = [
@@ -110,7 +110,7 @@ self.addEventListener('fetch', e => {
     const url = new URL(req.url), same = url.origin === self.location.origin && url.pathname.startsWith(BASE);
     if (!same && !CDN_OK.test(req.url)) return;
     e.respondWith(
-        fetch(req).then(async res => {
+        (same ? fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : fetch(req)).then(async res => {   // 우리 파일은 매번 새 버전 확인(바뀐 게 없으면 304라 가벼움)
             if (res && (res.ok || res.type === 'opaque')) { const copy = res.clone(); caches.open(CACHE_NAME).then(c => c.put(req, copy)).catch(() => {}); return res; }
             // 배포 중 잠깐 404 등이 나면 저장해 둔 파일로 대신 (화면이 깨지지 않게)
             const hit = await caches.match(req, { ignoreSearch: same });
